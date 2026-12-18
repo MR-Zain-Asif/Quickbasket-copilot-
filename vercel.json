@@ -1,0 +1,14 @@
+{
+  "builds": [
+    {
+      "src": "copilot/api.py",
+      "use": "@vercel/python"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "copilot/api.py"
+    }
+  ]
+}
