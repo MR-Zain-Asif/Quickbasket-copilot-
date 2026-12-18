@@ -1,0 +1,1115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuickBasket Support Copilot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js" onerror="this.onerror=null;this.src='/vendor/marked.min.js'"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js" onerror="this.onerror=null;this.src='/vendor/purify.min.js'"></script>
+  <style>
+    /* ===== CSS Variables ===== */
+    :root {
+      --bg: #ffffff;
+      --surface: #fafbfc;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #16a34a;
+      --accent-hover: #15803d;
+      --accent-soft: #dcfce7;
+      --accent-2: #0ea5e9;
+      --accent-2-soft: #e0f2fe;
+      --danger: #dc2626;
+      --danger-soft: #fee2e2;
+      --warn: #d97706;
+      --warn-soft: #fef3c7;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.06), 0 2px 6px rgba(15, 23, 42, 0.04);
+      --radius-md: 14px;
+      --radius-lg: 18px;
+      --radius-xl: 20px;
+      --font: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: var(--font); background: var(--surface); color: var(--text); -webkit-font-smoothing: antialiased; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+      outline: 2px solid var(--accent-2); outline-offset: 2px;
+    }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+
+    /* ===== App Shell ===== */
+    .app-shell { display: flex; height: 100vh; width: 100%; overflow: hidden; }
+    .sidebar {
+      width: 232px; background: var(--bg); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; padding: 20px 14px; gap: 6px; flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+    .brand-mark {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 0.9rem;
+    }
+    .brand-title { font-size: 0.95rem; font-weight: 700; line-height: 1.2; }
+    .brand-sub { font-size: 0.75rem; color: var(--muted); }
+
+    .nav-btn {
+      display: flex; align-items: center; justify-content: space-between;
+      width: 100%; padding: 10px 12px; border: 0; border-radius: 12px;
+      background: transparent; color: var(--muted); font-size: 0.875rem; font-weight: 500;
+      cursor: pointer; text-align: left;
+      transition: opacity 180ms ease-out, transform 180ms ease-out;
+    }
+    .nav-btn:hover { background: var(--surface); color: var(--text); }
+    .nav-btn.active { background: var(--accent-soft); color: var(--accent-hover); font-weight: 600; }
+    .nav-badge {
+      background: var(--accent); color: #fff; font-size: 0.7rem; font-weight: 600;
+      padding: 2px 7px; border-radius: 999px; display: none;
+    }
+    .nav-badge.show { display: inline-block; }
+
+    .main-col { flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100%; }
+    .topbar {
+      height: 60px; background: var(--bg); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 24px; flex-shrink: 0;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 12px; }
+    .topbar-title { font-size: 1rem; font-weight: 600; }
+    .guard-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 999px; background: var(--accent-soft); color: var(--accent-hover);
+      font-size: 0.75rem; font-weight: 600;
+    }
+    .guard-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+
+    .content-area { flex: 1; overflow-y: auto; padding: 24px; display: flex; justify-content: center; }
+    .view-panel { width: 100%; max-width: 860px; display: none; flex-direction: column; gap: 16px; }
+    .view-panel.active { display: flex; }
+
+    /* ===== Buttons & Chips ===== */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 16px; border-radius: 12px; border: 1px solid transparent;
+      background: var(--accent); color: #fff; font-family: inherit; font-size: 0.875rem; font-weight: 600;
+      cursor: pointer; transition: transform 150ms ease-out, opacity 150ms ease-out;
+    }
+    .btn:hover:not(:disabled) { opacity: 0.92; transform: translateY(-1px); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-secondary { background: var(--bg); color: var(--text); border-color: var(--border); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-sm { padding: 6px 12px; font-size: 0.8rem; border-radius: 10px; }
+
+    /* ===== Chat Card ===== */
+    .chat-card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-md); display: flex; flex-direction: column;
+      height: calc(100vh - 110px); min-height: 460px; position: relative; overflow: hidden;
+    }
+    .messages {
+      flex: 1; overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 14px;
+      scroll-behavior: smooth;
+    }
+    .msg-row { display: flex; gap: 10px; align-items: flex-end; animation: fadeUp 180ms ease-out; }
+    .msg-row.user { justify-content: flex-end; }
+    .bubble {
+      max-width: 640px; padding: 12px 16px; border-radius: var(--radius-lg);
+      font-size: 0.9375rem; line-height: 1.55; word-wrap: break-word;
+    }
+    .msg-row.user .bubble {
+      background: var(--accent); color: #fff; border-bottom-right-radius: 6px;
+    }
+    .msg-row.bot .bubble {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm); border-bottom-left-radius: 6px;
+    }
+    .msg-row.status .bubble {
+      background: var(--warn-soft); color: #78350f; border: 1px solid #fde68a;
+    }
+    .bubble p + p { margin-top: 8px; }
+    .bubble ul, .bubble ol { margin: 6px 0 6px 20px; }
+    .bubble code { background: var(--surface-alt); padding: 1px 5px; border-radius: 5px; font-size: 0.85em; }
+    .table-wrap { overflow-x: auto; margin-top: 8px; }
+    .bubble table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+    .bubble th, .bubble td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
+    .bubble th { background: var(--surface); }
+
+    .typing-dots { display: inline-flex; gap: 5px; align-items: center; padding: 4px 2px; }
+    .typing-dots span {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--muted);
+      animation: bounceDot 1s infinite ease-in-out;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: 150ms; }
+    .typing-dots span:nth-child(3) { animation-delay: 300ms; }
+
+    .jump-pill {
+      position: absolute; bottom: 132px; left: 50%; transform: translateX(-50%);
+      background: var(--text); color: #fff; border: 0; border-radius: 999px;
+      padding: 6px 14px; font-size: 0.78rem; font-weight: 600; cursor: pointer;
+      box-shadow: var(--shadow-md); display: none;
+    }
+    .jump-pill.show { display: inline-flex; }
+
+    .chat-footer { border-top: 1px solid var(--border); background: var(--surface); padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .chips-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .chip {
+      padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 0.78rem; font-weight: 500; cursor: pointer;
+      transition: transform 150ms ease-out;
+    }
+    .chip:hover { border-color: var(--accent-2); transform: translateY(-1px); }
+
+    .composer { display: flex; gap: 8px; align-items: flex-end; }
+    .composer textarea {
+      flex: 1; resize: none; min-height: 42px; max-height: 120px; padding: 10px 14px;
+      border-radius: 14px; border: 1px solid var(--border); background: var(--bg);
+      font-family: inherit; font-size: 0.92rem; color: var(--text); line-height: 1.4;
+    }
+    .error-card {
+      background: var(--danger-soft); border: 1px solid #fecaca; color: #991b1b;
+      padding: 12px 16px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+
+    /* ===== Staff Panel & Tables ===== */
+    .card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg);
+      padding: 18px 20px; box-shadow: var(--shadow-sm);
+    }
+    .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .card-title { font-size: 1rem; font-weight: 600; }
+    .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+    .stat-card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md);
+      padding: 14px 16px; box-shadow: var(--shadow-sm);
+    }
+    .stat-label { font-size: 0.78rem; color: var(--muted); font-weight: 500; }
+    .stat-value { font-size: 1.5rem; font-weight: 700; margin-top: 4px; color: var(--text); }
+
+    .approval-card {
+      border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;
+      background: var(--surface); display: flex; flex-direction: column; gap: 10px;
+    }
+    .approval-card + .approval-card { margin-top: 12px; }
+    .approval-meta { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.85rem; color: var(--muted); }
+    .approval-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .inline-reason {
+      flex: 1; min-width: 180px; padding: 8px 12px; border: 1px solid var(--border);
+      border-radius: 10px; font-family: inherit; font-size: 0.85rem; display: none;
+    }
+    .inline-reason.show { display: block; }
+
+    .data-table-wrap { overflow-x: auto; }
+    table.data-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    table.data-table th, table.data-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+    table.data-table th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; }
+
+    .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; text-transform: capitalize; }
+    .badge-low { background: var(--surface-alt); color: var(--muted); }
+    .badge-normal { background: var(--accent-2-soft); color: #0369a1; }
+    .badge-high { background: var(--warn-soft); color: #92400e; }
+    .badge-urgent { background: var(--danger-soft); color: #991b1b; }
+    .badge-ok { background: var(--accent-soft); color: var(--accent-hover); }
+
+    .skeleton { height: 56px; border-radius: var(--radius-md); background: var(--surface-alt); opacity: 0.65; animation: pulseFade 1.2s infinite ease-in-out; }
+    .toast {
+      position: fixed; bottom: 24px; right: 24px; background: var(--text); color: #fff;
+      padding: 10px 16px; border-radius: 12px; font-size: 0.85rem; font-weight: 500;
+      box-shadow: var(--shadow-md); opacity: 0; pointer-events: none; transform: translateY(8px);
+      transition: opacity 200ms ease-out, transform 200ms ease-out; z-index: 500;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* ===== Full-Screen White Voice Overlay ===== */
+    .voice-overlay {
+      position: fixed; inset: 0; background: rgba(255, 255, 255, 0.98); z-index: 1000;
+      display: none; flex-direction: column; align-items: center; justify-content: space-between;
+      padding: 28px 20px 36px; text-align: center;
+    }
+    .voice-overlay.open { display: flex; }
+    .voice-top { width: 100%; max-width: 640px; display: flex; justify-content: space-between; align-items: center; }
+    .voice-center { display: flex; flex-direction: column; align-items: center; gap: 20px; max-width: 540px; width: 100%; }
+    .voice-orb {
+      width: 144px; height: 144px; border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, var(--accent-2), var(--accent));
+      box-shadow: 0 18px 48px rgba(14, 165, 233, 0.25), 0 8px 24px rgba(22, 163, 74, 0.2);
+      transition: transform 200ms ease-out, opacity 200ms ease-out;
+    }
+    .voice-orb[data-state="listening"] { animation: orbBreathe 1.8s infinite ease-in-out; }
+    .voice-orb[data-state="thinking"] { animation: orbShimmer 1s infinite ease-in-out; }
+    .voice-orb[data-state="speaking"] { transform: scale(1.1); }
+    .waveform { display: flex; align-items: center; justify-content: center; gap: 5px; height: 34px; }
+    .wave-bar { width: 5px; height: 8px; border-radius: 999px; background: var(--accent-2); transition: transform 150ms ease-out; }
+    .voice-state-label { font-size: 1.15rem; font-weight: 700; color: var(--text); }
+    .voice-transcript { font-size: 0.95rem; color: var(--muted); min-height: 24px; }
+    .voice-reply { font-size: 1rem; color: var(--text); font-weight: 500; min-height: 28px; }
+    .voice-controls { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+
+    /* ===== Animations & Reduced Motion ===== */
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes bounceDot { 0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; } 40% { transform: scale(1); opacity: 1; } }
+    @keyframes pulseFade { 0%, 100% { opacity: 0.45; } 50% { opacity: 0.85; } }
+    @keyframes orbBreathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+    @keyframes orbShimmer { 0%, 100% { opacity: 0.7; transform: scale(0.96); } 50% { opacity: 1; transform: scale(1.03); } }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+    }
+
+    /* ===== Mobile (<= 768px, works down to 380px) ===== */
+    @media (max-width: 768px) {
+      .app-shell { flex-direction: column-reverse; }
+      .sidebar {
+        width: 100%; height: 60px; flex-direction: row; padding: 6px 8px;
+        border-right: 0; border-top: 1px solid var(--border); overflow-x: auto;
+      }
+      .brand { display: none; }
+      .nav-btn { justify-content: center; padding: 8px 10px; font-size: 0.75rem; white-space: nowrap; }
+      .topbar { padding: 0 14px; }
+      .content-area { padding: 12px; }
+      .chat-card { height: calc(100vh - 144px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Slim Sidebar -->
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="brand-mark">QB</div>
+        <div>
+          <div class="brand-title">QuickBasket</div>
+          <div class="brand-sub">Support Copilot</div>
+        </div>
+      </div>
+      <button type="button" class="nav-btn active" data-view="chat">Customer Chat</button>
+      <button type="button" class="nav-btn" data-view="orders">Orders &amp; Products</button>
+      <button type="button" class="nav-btn" data-view="approvals">
+        <span>Staff Approvals</span>
+        <span id="pendingBadge" class="nav-badge">0</span>
+      </button>
+      <button type="button" class="nav-btn" data-view="tickets">Tickets</button>
+      <button type="button" class="nav-btn" data-view="refunds">Refunds</button>
+      <button type="button" class="nav-btn" data-view="logs">Security &amp; Logs</button>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="viewHeading" class="topbar-title">Customer Chat</h1>
+          <span class="guard-pill"><span class="guard-dot"></span>Guardrails active</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="newChatBtn">New Chat</button>
+      </header>
+
+      <main class="content-area">
+        <!-- View 1: Customer Chat -->
+        <section id="view-chat" class="view-panel active" aria-label="Customer Chat">
+          <div class="chat-card">
+            <div id="messages" class="messages" aria-live="polite"></div>
+            <button type="button" id="jumpLatestBtn" class="jump-pill">Jump to latest ↓</button>
+            <div class="chat-footer">
+              <div class="chips-row" aria-label="Quick actions">
+                <button type="button" class="chip" data-prompt="Track QB-1005">Track QB-1005</button>
+                <button type="button" class="chip" data-prompt="Check Basmati Rice">Check Basmati Rice</button>
+                <button type="button" class="chip" data-prompt="Request Refund">Request Refund</button>
+                <button type="button" class="chip" data-prompt="Store Policies">Store Policies</button>
+              </div>
+              <form id="chatForm" class="composer">
+                <label for="msgInput" class="sr-only">Message to QuickBasket Support</label>
+                <textarea id="msgInput" rows="1" placeholder="Ask about orders, products, or refunds..."></textarea>
+                <button type="button" class="btn btn-secondary" id="voiceOpenBtn" title="Start Live Voice">Mic</button>
+                <button type="submit" class="btn" id="sendBtn" disabled>Send</button>
+              </form>
+              <div id="voiceUnsupportedNote" style="display:none; font-size:0.78rem; color:var(--muted);">
+                Live voice requires Chrome or Edge speech recognition; text chat is active.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- View 1b: Orders & Products -->
+        <section id="view-orders" class="view-panel" aria-label="Orders and Products">
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Order Tracker</h2></div>
+            <form id="orderTrackForm" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+              <input id="orderTrackInput" type="text" placeholder="Order ID (e.g. QB-1001)" style="flex:1; min-width:180px; padding:8px 12px; border:1px solid var(--border); border-radius:10px; font-family:inherit;" />
+              <button type="submit" class="btn btn-sm">Track Order</button>
+            </form>
+            <div id="orderTrackResult" style="font-size:0.9rem; color:var(--muted);">Enter an order ID to check status and items.</div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Product Catalog</h2></div>
+            <form id="productSearchForm" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+              <input id="productSearchInput" type="text" placeholder="Search products (e.g. milk, rice, kettle)" style="flex:1; min-width:180px; padding:8px 12px; border:1px solid var(--border); border-radius:10px; font-family:inherit;" />
+              <button type="submit" class="btn btn-secondary btn-sm">Search</button>
+            </form>
+            <div id="productSearchResult" class="data-table-wrap" style="font-size:0.9rem; color:var(--muted);">Search to view available products and prices.</div>
+          </div>
+        </section>
+
+        <!-- View 2: Staff Approvals -->
+        <section id="view-approvals" class="view-panel" aria-label="Staff Approvals">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Pending Refund Approvals</h2>
+              <button type="button" class="btn btn-secondary btn-sm" id="refreshStaffBtn">Refresh</button>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+              <input id="approvalSearchInput" type="text" placeholder="Filter by Order ID or paste Ticket ID (e.g. T-0001)" style="flex:1; min-width:180px; padding:8px 12px; border:1px solid var(--border); border-radius:10px; font-family:inherit;" />
+              <button type="button" class="btn btn-secondary btn-sm" id="approvalTicketLookupBtn">Lookup Ticket</button>
+            </div>
+            <div id="approvalTicketBox" style="margin-bottom:12px; font-size:0.88rem;"></div>
+            <div id="approvalsBody"><div class="skeleton"></div></div>
+          </div>
+        </section>
+
+        <!-- View 3: Tickets -->
+        <section id="view-tickets" class="view-panel" aria-label="Support Tickets">
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Support Tickets</h2></div>
+            <div style="margin-bottom:12px;">
+              <input id="ticketsSearchInput" type="text" placeholder="Search tickets by ID, order ID, category, priority, or summary..." style="width:100%; padding:8px 12px; border:1px solid var(--border); border-radius:10px; font-family:inherit;" />
+            </div>
+            <div id="ticketsBody" class="data-table-wrap"><div class="skeleton"></div></div>
+          </div>
+        </section>
+
+        <!-- View 4: Refunds -->
+        <section id="view-refunds" class="view-panel" aria-label="Refunds">
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Refund Requests</h2></div>
+            <div id="refundsBody" class="data-table-wrap"><div class="skeleton"></div></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Refund Eligibility Checker</h2></div>
+            <form id="refundCheckForm" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+              <input id="rcOrderInput" type="text" placeholder="Order ID (e.g. QB-1001)" style="flex:1; min-width:130px; padding:8px 12px; border:1px solid var(--border); border-radius:10px; font-family:inherit;" />
+              <input id="rcSkuInput" type="text" placeholder="SKU (e.g. F-102)" style="flex:1; min-width:110px; padding:8px 12px; border:1px solid var(--border); border-radius:10px; font-family:inherit;" />
+              <select id="rcReasonInput" style="padding:8px 12px; border:1px solid var(--border); border-radius:10px; background:var(--bg); font-family:inherit;">
+                <option value="damaged">damaged</option>
+                <option value="wrong_item">wrong_item</option>
+                <option value="missing">missing</option>
+                <option value="expired">expired</option>
+                <option value="not_working">not_working</option>
+                <option value="changed_mind">changed_mind</option>
+              </select>
+              <button type="submit" class="btn btn-sm">Check Eligibility</button>
+            </form>
+            <div id="refundCheckResult" style="font-size:0.9rem; color:var(--muted);"></div>
+          </div>
+        </section>
+
+        <!-- View 5: Security and Logs -->
+        <section id="view-logs" class="view-panel" aria-label="Security and Logs">
+          <div id="metricsRow" class="metrics-grid">
+            <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Recent Audit Events (PII Masked)</h2></div>
+            <div id="logsBody" class="data-table-wrap"><div class="skeleton"></div></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Full-Screen White Voice Overlay -->
+  <div id="voiceOverlay" class="voice-overlay" role="dialog" aria-modal="true" aria-label="Live Voice Assistant">
+    <div class="voice-top">
+      <span class="guard-pill"><span class="guard-dot"></span>Live Voice · Guardrails active</span>
+      <select id="voiceLangSelect" aria-label="Speech language" style="padding:6px 10px; border-radius:10px; border:1px solid var(--border); background:var(--bg); font-family:inherit;">
+        <option value="en-US">English (US)</option>
+        <option value="ur-PK">Urdu (PK)</option>
+      </select>
+    </div>
+    <div class="voice-center">
+      <div id="voiceOrb" class="voice-orb" data-state="idle"></div>
+      <div id="waveform" class="waveform" aria-hidden="true">
+        <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+        <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+      </div>
+      <div id="voiceStateLabel" class="voice-state-label">Idle</div>
+      <div id="voiceTranscript" class="voice-transcript">Tap Speak or Hold-to-talk to start</div>
+      <div id="voiceReply" class="voice-reply"></div>
+      <div id="voiceApprovalCard" class="approval-card" style="display:none; width:100%; text-align:left;"></div>
+    </div>
+    <div class="voice-controls">
+      <button type="button" class="btn btn-secondary" id="voiceMuteBtn">Mute</button>
+      <button type="button" class="btn btn-secondary" id="voiceHoldBtn">Hold to talk</button>
+      <button type="button" class="btn btn-danger" id="voiceEndBtn">End call</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /* ===== App State ===== */
+    let threadId = null;
+    let isBusy = false;
+    let voiceActive = false;
+    let voiceMuted = false;
+    let voiceState = "idle";
+    let recognition = null;
+    let currentAudio = null;
+    let waveRaf = null;
+    let lastFailedMessage = null;
+    let speechRecFailed = false;
+    let liveStream = null;
+    let liveRecorder = null;
+    let liveAudioCtx = null;
+    let liveVadTimer = null;
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const messagesEl = document.getElementById("messages");
+    const msgInput = document.getElementById("msgInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const voiceOpenBtn = document.getElementById("voiceOpenBtn");
+    const jumpLatestBtn = document.getElementById("jumpLatestBtn");
+
+    /* ===== Utilities ===== */
+    function showToast(text) {
+      const t = document.getElementById("toast");
+      t.textContent = text;
+      t.classList.add("show");
+      setTimeout(() => t.classList.remove("show"), 2600);
+    }
+
+    function debounce(fn, wait) {
+      let timer = null;
+      return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), wait); };
+    }
+
+    function stripMarkdownAndEmoji(text) {
+      return String(text || "")
+        .replace(/[\u{1F300}-\u{1FAFF}]/gu, "")
+        .replace(/[*#`_~>|[\]()]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 500);
+    }
+
+    /* ===== Chat Rendering ===== */
+    function renderMessage(role, text) {
+      const row = document.createElement("div");
+      row.className = "msg-row " + role;
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+
+      if (role === "user") {
+        bubble.textContent = text;
+      } else if (window.marked && window.DOMPurify) {
+        const rawHtml = window.marked.parse(String(text || ""));
+        const cleanHtml = window.DOMPurify.sanitize(rawHtml);
+        bubble.innerHTML = cleanHtml;
+        bubble.querySelectorAll("table").forEach((tbl) => {
+          const wrap = document.createElement("div");
+          wrap.className = "table-wrap";
+          tbl.parentNode.insertBefore(wrap, tbl);
+          wrap.appendChild(tbl);
+        });
+      } else {
+        bubble.textContent = text;
+      }
+
+      row.appendChild(bubble);
+      messagesEl.appendChild(row);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return row;
+    }
+
+    function renderTypingIndicator() {
+      const row = document.createElement("div");
+      row.className = "msg-row bot";
+      row.innerHTML = '<div class="bubble"><div class="typing-dots" aria-label="Assistant is typing"><span></span><span></span><span></span></div></div>';
+      messagesEl.appendChild(row);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return row;
+    }
+
+    function renderErrorCard(retryMessage) {
+      lastFailedMessage = retryMessage;
+      const card = document.createElement("div");
+      card.className = "error-card";
+      const span = document.createElement("span");
+      span.textContent = "We could not reach the support service right now. Please try again.";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-sm";
+      btn.textContent = "Retry";
+      btn.onclick = () => { card.remove(); sendMessage(lastFailedMessage); };
+      card.append(span, btn);
+      messagesEl.appendChild(card);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function updateSendState() {
+      sendBtn.disabled = isBusy || !msgInput.value.trim();
+    }
+
+    /* ===== Chat API ===== */
+    async function sendMessage(text) {
+      const trimmed = String(text || "").trim();
+      if (!trimmed || isBusy) return;
+      isBusy = true;
+      updateSendState();
+      renderMessage("user", trimmed);
+      msgInput.value = "";
+      msgInput.style.height = "auto";
+      const typing = renderTypingIndicator();
+
+      try {
+        const res = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: trimmed, thread_id: threadId })
+        });
+        typing.remove();
+        if (!res.ok) { renderErrorCard(trimmed); return; }
+        const data = await res.json();
+        threadId = data.thread_id;
+        renderMessage(data.pending_approval ? "status" : "bot", data.reply);
+        loadStaffPanel();
+      } catch {
+        typing.remove();
+        renderErrorCard(trimmed);
+      } finally {
+        isBusy = false;
+        updateSendState();
+      }
+    }
+
+    /* ===== Live Voice Mode ===== */
+    function setVoiceUiState(state, transcriptText, replyText) {
+      voiceState = state;
+      document.getElementById("voiceOrb").dataset.state = state;
+      const labels = { idle: "Idle", listening: "Listening...", thinking: "Thinking...", speaking: "Speaking..." };
+      document.getElementById("voiceStateLabel").textContent = labels[state] || "Idle";
+      if (transcriptText !== undefined) document.getElementById("voiceTranscript").textContent = transcriptText;
+      if (replyText !== undefined) document.getElementById("voiceReply").textContent = replyText;
+    }
+
+    function animateWaveform() {
+      const bars = document.querySelectorAll("#waveform .wave-bar");
+      bars.forEach((bar, idx) => {
+        const scale = voiceState === "listening" || voiceState === "speaking"
+          ? 0.8 + Math.abs(Math.sin(Date.now() / 160 + idx)) * 2.2
+          : 0.6;
+        bar.style.transform = `scaleY(${scale.toFixed(2)})`;
+      });
+      if (voiceActive) waveRaf = requestAnimationFrame(animateWaveform);
+    }
+
+    function stopCurrentAudio() {
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    }
+
+    async function startMediaRecorderVoice() {
+      if (!voiceActive || voiceMuted) return;
+      cleanupMediaVoice();
+      try {
+        liveStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        setVoiceUiState("idle", "Microphone access denied.");
+        return;
+      }
+      setVoiceUiState("listening", "Speak now...", "");
+      const chunks = [];
+      liveRecorder = new MediaRecorder(liveStream);
+      liveRecorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      liveRecorder.onstop = async () => {
+        const blob = new Blob(chunks, { type: "audio/webm" });
+        cleanupMediaVoice();
+        if (!voiceActive || blob.size < 1000) {
+          if (voiceActive) setVoiceUiState("idle", "Tap Hold to talk to speak.");
+          return;
+        }
+        setVoiceUiState("thinking", "Processing...", "");
+        try {
+          const form = new FormData();
+          form.append("audio", blob, "live.webm");
+          form.append("tts", "true");
+          if (threadId) form.append("thread_id", threadId);
+          const res = await fetch("/voice-chat", { method: "POST", body: form });
+          if (!voiceActive) return;
+          if (!res.ok) { setVoiceUiState("idle", "Service busy. Tap Hold to talk."); return; }
+          const data = await res.json();
+          threadId = data.thread_id;
+          if (data.transcript) renderMessage("user", data.transcript);
+          renderMessage(data.pending_approval ? "status" : "bot", data.reply);
+          loadStaffPanel();
+          if (data.pending_approval) {
+            const card = document.getElementById("voiceApprovalCard");
+            card.textContent = "Refund request forwarded: your refund is waiting for staff approval.";
+            card.style.display = "block";
+            await playReply("your refund is waiting for staff approval", data.audio_base64);
+          } else {
+            await playReply(data.reply, data.audio_base64);
+          }
+        } catch {
+          setVoiceUiState("idle", "Connection error. Tap Hold to talk.");
+        }
+      };
+      liveRecorder.start();
+
+      liveAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = liveAudioCtx.createMediaStreamSource(liveStream);
+      const analyser = liveAudioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      src.connect(analyser);
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      let spoke = false;
+      let silenceMs = 0;
+      liveVadTimer = setInterval(() => {
+        if (!voiceActive || !liveRecorder || liveRecorder.state !== "recording") return;
+        analyser.getByteTimeDomainData(buf);
+        let peak = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = Math.abs(buf[i] - 128);
+          if (v > peak) peak = v;
+        }
+        if (peak > 8) { spoke = true; silenceMs = 0; }
+        else if (spoke) {
+          silenceMs += 100;
+          if (silenceMs >= 800) {
+            clearInterval(liveVadTimer);
+            liveVadTimer = null;
+            liveRecorder.stop();
+          }
+        }
+      }, 100);
+    }
+
+    function cleanupMediaVoice() {
+      if (liveVadTimer) { clearInterval(liveVadTimer); liveVadTimer = null; }
+      if (liveRecorder && liveRecorder.state !== "inactive") { try { liveRecorder.stop(); } catch {} }
+      liveRecorder = null;
+      if (liveAudioCtx) { try { liveAudioCtx.close(); } catch {} liveAudioCtx = null; }
+      if (liveStream) { liveStream.getTracks().forEach((t) => t.stop()); liveStream = null; }
+    }
+
+    async function playReply(text, preloadedBase64) {
+      const clean = stripMarkdownAndEmoji(text);
+      if (!clean || !voiceActive) { if (voiceActive) startVoice(); return; }
+      setVoiceUiState("speaking", undefined, text);
+      if (preloadedBase64) {
+        currentAudio = new Audio("data:audio/mp3;base64," + preloadedBase64);
+        currentAudio.onended = () => { currentAudio = null; if (voiceActive) startVoice(); };
+        await currentAudio.play().catch(() => { if (voiceActive) startVoice(); });
+        return;
+      }
+      try {
+        const res = await fetch("/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: clean })
+        });
+        if (!res.ok) throw new Error("tts_failed");
+        const blob = await res.blob();
+        if (!blob.size) throw new Error("empty_tts");
+        const url = URL.createObjectURL(blob);
+        currentAudio = new Audio(url);
+        currentAudio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; if (voiceActive) startVoice(); };
+        await currentAudio.play();
+      } catch {
+        if ("speechSynthesis" in window) {
+          const utter = new SpeechSynthesisUtterance(clean);
+          utter.lang = document.getElementById("voiceLangSelect").value;
+          utter.onend = () => { if (voiceActive) startVoice(); };
+          utter.onerror = () => { if (voiceActive) startVoice(); };
+          window.speechSynthesis.speak(utter);
+        } else if (voiceActive) {
+          startVoice();
+        }
+      }
+    }
+
+    function startVoice() {
+      if (!voiceActive || voiceMuted) return;
+      if (!SpeechRec || speechRecFailed) {
+        startMediaRecorderVoice();
+        return;
+      }
+      if (recognition) { try { recognition.stop(); } catch {} }
+      setVoiceUiState("listening", "Speak now...", "");
+      document.getElementById("voiceApprovalCard").style.display = "none";
+
+      const startedAt = Date.now();
+      recognition = new SpeechRec();
+      recognition.lang = document.getElementById("voiceLangSelect").value;
+      recognition.interimResults = true;
+      recognition.continuous = false;
+
+      let finalText = "";
+      recognition.onspeechstart = () => stopCurrentAudio();
+      recognition.onresult = (event) => {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const t = event.results[i][0].transcript;
+          if (event.results[i].isFinal) finalText += t + " ";
+          else interim += t;
+        }
+        document.getElementById("voiceTranscript").textContent = (finalText + interim).trim() || "Listening...";
+      };
+      recognition.onend = async () => {
+        const spoken = finalText.trim();
+        if (!voiceActive) return;
+        if (!spoken) {
+          if (Date.now() - startedAt < 800) {
+            speechRecFailed = true;
+            startMediaRecorderVoice();
+          } else {
+            setVoiceUiState("idle", "Tap Hold to talk to speak.");
+          }
+          return;
+        }
+        setVoiceUiState("thinking", spoken, "");
+        try {
+          const res = await fetch("/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: spoken, thread_id: threadId })
+          });
+          if (!res.ok) { setVoiceUiState("idle", "Service unavailable. Try again."); return; }
+          const data = await res.json();
+          threadId = data.thread_id;
+          renderMessage("user", spoken);
+          renderMessage(data.pending_approval ? "status" : "bot", data.reply);
+          loadStaffPanel();
+          if (data.pending_approval) {
+            const card = document.getElementById("voiceApprovalCard");
+            card.textContent = "Refund request forwarded: your refund is waiting for staff approval.";
+            card.style.display = "block";
+            await playReply("your refund is waiting for staff approval");
+          } else {
+            await playReply(data.reply);
+          }
+        } catch {
+          setVoiceUiState("idle", "Connection error. Tap Hold to talk.");
+        }
+      };
+      recognition.onerror = () => {
+        if (!voiceActive) return;
+        speechRecFailed = true;
+        startMediaRecorderVoice();
+      };
+      recognition.start();
+    }
+
+    function stopVoice() {
+      voiceActive = false;
+      if (waveRaf) cancelAnimationFrame(waveRaf);
+      if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
+      cleanupMediaVoice();
+      stopCurrentAudio();
+      setVoiceUiState("idle", "Tap Speak or Hold-to-talk to start", "");
+      document.getElementById("voiceOverlay").classList.remove("open");
+    }
+
+    /* ===== Staff Panel (Parallel Fetch) ===== */
+    function animateCount(el, target) {
+      let current = 0;
+      const step = Math.max(1, Math.ceil(target / 12));
+      const tick = () => {
+        current = Math.min(target, current + step);
+        el.textContent = current;
+        if (current < target) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
+
+    async function approveRefund(thread, decision, reasonText, btn) {
+      btn.disabled = true;
+      try {
+        const res = await fetch("/approve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ thread_id: thread, decision, reason: reasonText || "" })
+        });
+        if (!res.ok) throw new Error("failed");
+        showToast(decision === "approve" ? "Refund approved." : "Refund rejected.");
+        loadStaffPanel();
+      } catch {
+        showToast("Could not process approval.");
+        btn.disabled = false;
+      }
+    }
+
+    async function loadStaffPanel() {
+      try {
+        const [pendingRes, ticketsRes, logsRes] = await Promise.all([
+          fetch("/pending"),
+          fetch("/tickets"),
+          fetch("/logs?last=20")
+        ]);
+        const pendingData = pendingRes.ok ? await pendingRes.json() : { pending: [] };
+        const ticketsData = ticketsRes.ok ? await ticketsRes.json() : { tickets: [] };
+        const logsData = logsRes.ok ? await logsRes.json() : { summary: {}, recent: [] };
+
+        const pendingList = pendingData.pending || [];
+        const badge = document.getElementById("pendingBadge");
+        badge.textContent = pendingList.length;
+        badge.classList.toggle("show", pendingList.length > 0);
+
+        const approvalsBody = document.getElementById("approvalsBody");
+        approvalsBody.textContent = "";
+        if (!pendingList.length) {
+          approvalsBody.textContent = "No pending refund approvals.";
+        } else {
+          pendingList.forEach((item) => {
+            const card = document.createElement("div");
+            card.className = "approval-card";
+            card.innerHTML = `
+              <div><strong>${item.item_name || item.sku}</strong> — Rs ${item.amount || 0}</div>
+              <div class="approval-meta">
+                <span>Order: ${item.order_id}</span>
+                <span>Reason: ${item.reason}</span>
+              </div>`;
+            const actions = document.createElement("div");
+            actions.className = "approval-actions";
+            const approveBtn = document.createElement("button");
+            approveBtn.className = "btn btn-sm";
+            approveBtn.textContent = "Approve";
+            const rejectBtn = document.createElement("button");
+            rejectBtn.className = "btn btn-danger btn-sm";
+            rejectBtn.textContent = "Reject";
+            const reasonInput = document.createElement("input");
+            reasonInput.className = "inline-reason";
+            reasonInput.placeholder = "Reason for rejection...";
+            approveBtn.onclick = () => approveRefund(item.thread_id, "approve", "Approved by staff", approveBtn);
+            rejectBtn.onclick = () => {
+              if (!reasonInput.classList.contains("show")) {
+                reasonInput.classList.add("show");
+                reasonInput.focus();
+                rejectBtn.textContent = "Confirm Reject";
+              } else {
+                approveRefund(item.thread_id, "reject", reasonInput.value.trim() || "Rejected by staff", rejectBtn);
+              }
+            };
+            actions.append(approveBtn, rejectBtn, reasonInput);
+            card.appendChild(actions);
+            approvalsBody.appendChild(card);
+          });
+        }
+
+        renderTicketsTable(ticketsData.tickets || []);
+        renderRefundsTable(pendingList);
+        renderLogsAndMetrics(logsData);
+      } catch {
+        // Keep panel calm on transient fetch errors
+      }
+    }
+
+    let allTicketsCache = [];
+
+    function renderTicketsTable(tickets) {
+      allTicketsCache = tickets;
+      const box = document.getElementById("ticketsBody");
+      const q = (document.getElementById("ticketsSearchInput")?.value || "").trim().toLowerCase();
+      const filtered = q
+        ? tickets.filter((t) =>
+            [t.ticket_id, t.category, t.priority, t.order_id, t.summary]
+              .some((v) => String(v || "").toLowerCase().includes(q))
+          )
+        : tickets;
+      if (!filtered.length) { box.textContent = q ? "No matching tickets found." : "No tickets recorded."; return; }
+      const rows = filtered.map((t) => `
+        <tr>
+          <td><strong>${t.ticket_id}</strong> <button type="button" class="btn btn-secondary btn-sm" onclick="navigator.clipboard?.writeText('${t.ticket_id}');showToast('Copied ${t.ticket_id}')">Copy</button></td>
+          <td>${t.category}</td>
+          <td><span class="badge badge-${t.priority || "normal"}">${t.priority || "normal"}</span></td>
+          <td>${t.order_id || "-"}</td>
+          <td>${t.summary}</td>
+        </tr>`).join("");
+      box.innerHTML = `<table class="data-table"><thead><tr><th>ID</th><th>Category</th><th>Priority</th><th>Order</th><th>Summary</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+
+    function renderRefundsTable(pendingList) {
+      const box = document.getElementById("refundsBody");
+      if (!pendingList.length) { box.textContent = "No active refund requests."; return; }
+      const rows = pendingList.map((r) => `
+        <tr>
+          <td>${r.order_id}</td>
+          <td>${r.item_name || r.sku}</td>
+          <td>Rs ${r.amount || 0}</td>
+          <td><span class="badge badge-high">Pending Approval</span></td>
+        </tr>`).join("");
+      box.innerHTML = `<table class="data-table"><thead><tr><th>Order</th><th>Item</th><th>Amount</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+
+    function renderLogsAndMetrics(logsData) {
+      const s = logsData.summary || {};
+      const metrics = [
+        ["Messages", (s.messages_in || 0) + (s.messages_out || 0)],
+        ["Tool Calls", s.tool_calls || 0],
+        ["Approvals", s.approvals || 0],
+        ["Blocks", s.blocks || 0],
+        ["Errors", s.errors || 0]
+      ];
+      const metricsRow = document.getElementById("metricsRow");
+      metricsRow.textContent = "";
+      metrics.forEach(([label, val]) => {
+        const card = document.createElement("div");
+        card.className = "stat-card";
+        const lbl = document.createElement("div");
+        lbl.className = "stat-label";
+        lbl.textContent = label;
+        const num = document.createElement("div");
+        num.className = "stat-value";
+        animateCount(num, Number(val) || 0);
+        card.append(lbl, num);
+        metricsRow.appendChild(card);
+      });
+
+      const recent = logsData.recent || [];
+      const logsBody = document.getElementById("logsBody");
+      if (!recent.length) { logsBody.textContent = "No audit events yet."; return; }
+      const rows = recent.slice().reverse().map((ev) => `
+        <tr>
+          <td>${ev.ts || ev.time || "-"}</td>
+          <td><span class="badge badge-ok">${ev.event || "-"}</span></td>
+          <td>${ev.thread_id || "-"}</td>
+        </tr>`).join("");
+      logsBody.innerHTML = `<table class="data-table"><thead><tr><th>Timestamp</th><th>Event</th><th>Thread</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+
+    /* ===== Event Bindings ===== */
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".view-panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        const view = btn.dataset.view;
+        document.getElementById("view-" + view).classList.add("active");
+        document.getElementById("viewHeading").textContent = btn.textContent.trim();
+        if (view !== "chat") loadStaffPanel();
+      });
+    });
+
+    document.querySelectorAll(".chip").forEach((chip) => {
+      chip.addEventListener("click", () => sendMessage(chip.dataset.prompt));
+    });
+
+    msgInput.addEventListener("input", () => {
+      msgInput.style.height = "auto";
+      msgInput.style.height = Math.min(msgInput.scrollHeight, 120) + "px";
+      updateSendState();
+    });
+    msgInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        if (!sendBtn.disabled) sendMessage(msgInput.value);
+      }
+    });
+    document.getElementById("chatForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendMessage(msgInput.value);
+    });
+
+    messagesEl.addEventListener("scroll", debounce(() => {
+      const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 60;
+      jumpLatestBtn.classList.toggle("show", !nearBottom);
+    }, 120));
+    jumpLatestBtn.addEventListener("click", () => { messagesEl.scrollTop = messagesEl.scrollHeight; });
+
+    document.getElementById("newChatBtn").addEventListener("click", () => {
+      threadId = null;
+      messagesEl.textContent = "";
+      renderMessage("bot", "Hello! Welcome to QuickBasket Support. How can I help you today?");
+    });
+    document.getElementById("refreshStaffBtn").addEventListener("click", loadStaffPanel);
+
+    if (!SpeechRec && !navigator.mediaDevices?.getUserMedia) {
+      voiceOpenBtn.style.display = "none";
+      document.getElementById("voiceUnsupportedNote").style.display = "block";
+    } else {
+      voiceOpenBtn.addEventListener("click", () => {
+        voiceActive = true;
+        document.getElementById("voiceOverlay").classList.add("open");
+        animateWaveform();
+        startVoice();
+      });
+    }
+    document.getElementById("voiceEndBtn").addEventListener("click", stopVoice);
+    document.getElementById("voiceMuteBtn").addEventListener("click", (e) => {
+      voiceMuted = !voiceMuted;
+      e.target.textContent = voiceMuted ? "Unmute" : "Mute";
+      if (voiceMuted && recognition) { try { recognition.stop(); } catch {} }
+      else if (!voiceMuted && voiceActive) startVoice();
+    });
+    document.getElementById("voiceHoldBtn").addEventListener("click", () => {
+      stopCurrentAudio();
+      startVoice();
+    });
+
+    document.getElementById("ticketsSearchInput").addEventListener("input", () => {
+      renderTicketsTable(allTicketsCache);
+    });
+
+    document.getElementById("approvalTicketLookupBtn").addEventListener("click", () => {
+      const q = document.getElementById("approvalSearchInput").value.trim().toUpperCase();
+      const box = document.getElementById("approvalTicketBox");
+      if (!q) { box.textContent = ""; return; }
+      const t = allTicketsCache.find((x) => String(x.ticket_id).toUpperCase() === q || String(x.order_id || "").toUpperCase() === q);
+      if (!t) { box.textContent = "No ticket found for: " + q; return; }
+      box.innerHTML = `<div class="approval-card"><div><strong>${t.ticket_id}</strong> [${t.priority}] (${t.category})</div><div>${t.summary}${t.order_id ? " · Order: <strong>" + t.order_id + "</strong>" : ""}</div></div>`;
+    });
+
+    document.getElementById("orderTrackForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = document.getElementById("orderTrackInput").value.trim();
+      const box = document.getElementById("orderTrackResult");
+      if (!id) return;
+      try {
+        const res = await fetch("/orders/" + encodeURIComponent(id));
+        if (!res.ok) { box.textContent = "Order not found."; return; }
+        const o = await res.json();
+        const items = (o.items || []).map((i) => `${i.name} x${i.qty} (Rs ${i.line_total})`).join(", ");
+        box.innerHTML = `<strong>${o.order_id}</strong> · Status: <span class="badge badge-ok">${o.status}</span> · Total: Rs ${o.total}<br/>Items: ${items}`;
+      } catch { box.textContent = "Could not fetch order."; }
+    });
+
+    document.getElementById("productSearchForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = document.getElementById("productSearchInput").value.trim();
+      const box = document.getElementById("productSearchResult");
+      try {
+        const res = await fetch("/products?q=" + encodeURIComponent(q));
+        const data = await res.json();
+        const list = data.products || [];
+        if (!list.length) { box.textContent = "No matching products found."; return; }
+        const rows = list.map((p) => `<tr><td>${p.name}</td><td>${p.category}</td><td>Rs ${p.price}</td><td><span class="badge ${p.in_stock ? "badge-ok" : "badge-urgent"}">${p.in_stock ? "In Stock" : "Out of Stock"}</span></td></tr>`).join("");
+        box.innerHTML = `<table class="data-table"><thead><tr><th>Name</th><th>Category</th><th>Price</th><th>Stock</th></tr></thead><tbody>${rows}</tbody></table>`;
+      } catch { box.textContent = "Could not search products."; }
+    });
+
+    document.getElementById("refundCheckForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const order_id = document.getElementById("rcOrderInput").value.trim();
+      const sku = document.getElementById("rcSkuInput").value.trim();
+      const reason = document.getElementById("rcReasonInput").value;
+      const box = document.getElementById("refundCheckResult");
+      if (!order_id || !sku) return;
+      try {
+        const res = await fetch("/refund-check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order_id, sku, reason })
+        });
+        const data = await res.json();
+        box.innerHTML = data.eligible
+          ? `<span class="badge badge-ok">Eligible</span> Refund Amount: <strong>Rs ${data.amount}</strong> — ${data.message}`
+          : `<span class="badge badge-urgent">Not Eligible</span> ${data.message}`;
+      } catch { box.textContent = "Could not check eligibility."; }
+    });
+
+    /* ===== Init ===== */
+    renderMessage("bot", "Hello! Welcome to QuickBasket Support. How can I help you today?");
+    loadStaffPanel();
+  </script>
+</body>
+</html>
