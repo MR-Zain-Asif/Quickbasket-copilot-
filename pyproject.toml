@@ -1,0 +1,28 @@
+[project]
+name = "quickbasket-copilot"
+version = "0.1.0"
+description = "Add your description here"
+authors = [
+    { name = "MR-Zain-Asif", email = "mezainasif69@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.168.2",
+    "langchain>=1.7,<2",
+    "langchain-google-genai>=4.6.0",
+    "langchain-groq>=1.2.1",
+    "langgraph>=1.3.4",
+    "python-dotenv>=1.2.4",
+    "uvicorn>=0.58.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

@@ -1,0 +1,1077 @@
+"""FastAPI backend for QuickBasket Support Copilot using the same guardrails and logs as CLI."""
+
+import json
+import os
+import re
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response, StreamingResponse
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.types import Command
+from pydantic import BaseModel
+
+from copilot.agent import (
+    build_agent,
+    get_cart_picker,
+    init_cart_picker,
+    reset_active_user_id,
+    reset_cart_picker,
+    set_active_user_id,
+)
+from copilot.config import get_model
+from copilot.logs import log_event, summarize_logs
+from copilot.safety import check_input, is_off_topic, mask_pii
+from copilot.staff_agent import build_staff_agent
+from copilot.store import Store
+from copilot.supabase_db import SupabaseDB, SupabaseError
+from copilot.triage import triage_message
+
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+
+PENDING_CUSTOMER_REPLY = (
+    "Your refund request has been forwarded to our team. "
+    "Our staff will review and process your refund shortly."
+)
+
+
+class ChatRequest(BaseModel):
+    message: str
+    thread_id: str | None = None
+
+
+class ApproveRequest(BaseModel):
+    thread_id: str
+    decision: Literal["approve", "reject"]
+    reason: str = ""
+
+
+class TriageRequest(BaseModel):
+    message: str
+
+
+class RefundCheckRequest(BaseModel):
+    order_id: str
+    sku: str
+    reason: str
+
+
+class RefundUserRequest(BaseModel):
+    order_id: str
+    reason: str
+    sku: str = ""
+    product_name: str = ""
+
+
+class TicketCreateRequest(BaseModel):
+    summary: str
+    category: str
+    priority: str
+    order_id: str | None = None
+
+
+class SignupRequest(BaseModel):
+    email: str
+    password: str
+    full_name: str = ""
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class CartAddRequest(BaseModel):
+    sku: str
+    qty: int = 1
+
+
+class CartUpdateRequest(BaseModel):
+    sku: str
+    qty: int
+
+
+class CheckoutRequest(BaseModel):
+    ship_name: str
+    ship_phone: str
+    ship_address: str
+    payment_method: Literal["cod", "card"] = "cod"
+
+
+class RoleUpdateRequest(BaseModel):
+    role: Literal["customer", "staff", "admin"]
+
+
+class OrderStatusRequest(BaseModel):
+    status: Literal["placed", "packed", "out_for_delivery", "delivered", "cancelled"]
+
+
+class RestockCreateRequest(BaseModel):
+    items: list[dict[str, Any]]
+
+
+class RestockOrderRequest(BaseModel):
+    qty: int = 25
+
+
+class CreateStaffRequest(BaseModel):
+    full_name: str
+    email: str
+    password: str
+
+
+class CreateProductRequest(BaseModel):
+    sku: str
+    name: str
+    category: str = "grocery"
+    price: int
+    stock: int = 25
+    is_fresh: bool = False
+
+
+class RefundDecisionRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    reason: str = ""
+
+
+def _extract_pending_approval(result: dict[str, Any]) -> dict[str, Any] | None:
+    interrupts = result.get("__interrupt__")
+    if not interrupts:
+        return None
+    first = interrupts[0]
+    value = getattr(first, "value", first)
+    if isinstance(value, dict):
+        requests = value.get("action_requests", [])
+        if requests:
+            req = requests[0]
+            return {
+                "tool": req.get("name", "issue_refund"),
+                "args": req.get("args", {}),
+            }
+    return {"tool": "issue_refund", "args": {}}
+
+
+def _extract_reply(result: dict[str, Any]) -> str:
+    messages = result.get("messages", [])
+    for msg in reversed(messages):
+        if isinstance(msg, AIMessage) and msg.content:
+            return str(msg.content)
+    return ""
+
+
+def _extract_tool_steps(result: dict[str, Any]) -> list[str]:
+    messages = result.get("messages", [])
+    start_idx = 0
+    for i in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[i], HumanMessage):
+            start_idx = i + 1
+            break
+    steps: list[str] = []
+    for msg in messages[start_idx:]:
+        if isinstance(msg, AIMessage) and msg.tool_calls:
+            for tc in msg.tool_calls:
+                steps.append(f"using {tc['name']}")
+    return steps
+
+
+def create_app(
+    model: BaseChatModel | None = None,
+    store: Store | None = None,
+    log_path: str | Path = "logs/copilot.jsonl",
+    rate_limit: int = 30,
+    db: Any | None = None,
+) -> FastAPI:
+    """Create the FastAPI app with isolated state, security headers, rate limit, and full guardrails."""
+    api = FastAPI(title="QuickBasket Support Copilot")
+    resolved_log = (
+        Path("/tmp/logs/copilot.jsonl")
+        if os.getenv("VERCEL") and str(log_path) == "logs/copilot.jsonl"
+        else Path(log_path)
+    )
+    log_file = resolved_log
+    state: dict[str, Any] = {
+        "agent": None,
+        "staff_agent": None,
+        "model": model,
+        "store": store,
+        "db": db,
+        "seeded": False,
+    }
+    pending_approvals: dict[str, dict[str, Any]] = {}
+    rate_buckets: dict[str, list[float]] = {}
+
+    def _get_store() -> Store:
+        if state["store"] is None:
+            state["store"] = Store()
+        return state["store"]
+
+    def _get_db() -> Any | None:
+        if state["db"] is None:
+            candidate = SupabaseDB()
+            if candidate.is_configured:
+                state["db"] = candidate
+        if state["db"] is not None and not state["seeded"]:
+            state["seeded"] = True
+            try:
+                state["db"].seed_products_if_empty()
+            except Exception:
+                pass
+        return state["db"]
+
+    def _get_model() -> BaseChatModel:
+        if state["model"] is None:
+            state["model"] = get_model()
+        return state["model"]
+
+    def _get_agent() -> Any:
+        if state["agent"] is None:
+            state["agent"] = build_agent(
+                model=_get_model(),
+                store=_get_store(),
+                log_path=log_file,
+                db=_get_db(),
+            )
+        return state["agent"]
+
+    def _get_staff_agent() -> Any:
+        if state["staff_agent"] is None:
+            state["staff_agent"] = build_staff_agent(
+                model=_get_model(),
+                db=_get_db(),
+                load_restocks=_load_restocks,
+                save_restocks=_save_restocks,
+                log_path=log_file,
+            )
+        return state["staff_agent"]
+
+    def _extract_bearer(request: Request) -> str:
+        auth = request.headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            return auth[7:].strip()
+        return ""
+
+    def _require_user(request: Request) -> dict[str, Any]:
+        active_db = _get_db()
+        if active_db is None:
+            raise HTTPException(status_code=503, detail="Supabase is not configured.")
+        token = _extract_bearer(request)
+        if not token:
+            raise HTTPException(status_code=401, detail="Authentication required.")
+        try:
+            return active_db.get_user(token)
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    def _optional_user(request: Request) -> dict[str, Any] | None:
+        active_db = _get_db()
+        token = _extract_bearer(request)
+        if active_db is None or not token:
+            return None
+        try:
+            return active_db.get_user(token)
+        except SupabaseError:
+            return None
+
+    def _require_staff(request: Request) -> dict[str, Any]:
+        user = _require_user(request)
+        if user.get("role") not in {"staff", "admin"}:
+            raise HTTPException(status_code=403, detail="Staff access required.")
+        return user
+
+    def _require_admin(request: Request) -> dict[str, Any]:
+        user = _require_user(request)
+        if user.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Admin (CEO) access required.")
+        return user
+
+    restock_file = log_file.parent / "restock_requests.json"
+    refund_file = log_file.parent / "refund_requests.json"
+
+    def _load_restocks() -> list[dict[str, Any]]:
+        if not restock_file.exists():
+            return []
+        try:
+            return json.loads(restock_file.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+
+    def _save_restocks(rows: list[dict[str, Any]]) -> None:
+        restock_file.parent.mkdir(parents=True, exist_ok=True)
+        restock_file.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+
+    def _load_refunds() -> list[dict[str, Any]]:
+        if not refund_file.exists():
+            return []
+        try:
+            return json.loads(refund_file.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+
+    def _save_refunds(rows: list[dict[str, Any]]) -> None:
+        refund_file.parent.mkdir(parents=True, exist_ok=True)
+        refund_file.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+
+    def _check_supabase_order_refund(sb_order: dict[str, Any], sku: str, reason: str) -> dict[str, Any]:
+        from datetime import date, datetime, timezone
+        from copilot.store import _normalize_reason
+
+        if str(sb_order.get("status", "")).lower() != "delivered":
+            return {"eligible": False, "amount": 0, "message": "Only delivered orders can get a refund."}
+        norm_reason = _normalize_reason(reason)
+        valid_reasons = {"damaged", "wrong_item", "missing", "expired", "not_working", "changed_mind"}
+        if norm_reason not in valid_reasons:
+            return {"eligible": False, "amount": 0, "message": f"Invalid refund reason '{reason}'."}
+
+        line = next(
+            (it for it in sb_order.get("items", []) if str(it.get("sku", "")).upper() == sku.strip().upper()),
+            None,
+        )
+        if not line:
+            return {"eligible": False, "amount": 0, "message": f"Item {sku} not found in order {sb_order.get('id')}."}
+
+        prod = _get_db().get_product(sku)
+        cat = str((prod or {}).get("category", "grocery")).lower()
+        is_fresh = bool((prod or {}).get("is_fresh", False)) or cat == "fresh"
+
+        if is_fresh and norm_reason in {"changed_mind", "not_working"}:
+            return {"eligible": False, "amount": 0, "message": "Fresh items cannot be refunded for changed mind or not working."}
+        if cat == "electronics" and norm_reason == "changed_mind":
+            return {"eligible": False, "amount": 0, "message": "Electronics cannot be refunded for changed mind."}
+
+        deliv_raw = str(sb_order.get("delivered_at") or sb_order.get("created_at") or "")
+        days_since = 0
+        if deliv_raw:
+            try:
+                deliv_date = date.fromisoformat(deliv_raw[:10])
+                today_date = datetime.now(timezone.utc).date()
+                days_since = max(0, (today_date - deliv_date).days)
+            except ValueError:
+                days_since = 0
+        max_days = 1 if is_fresh else 7
+        if days_since > max_days:
+            return {"eligible": False, "amount": 0, "message": f"Refund window expired ({days_since} days since delivery; max {max_days} days)."}
+
+        amount = int(line.get("unit_price", 0)) * int(line.get("qty", 1))
+        return {
+            "eligible": True,
+            "amount": amount,
+            "message": f"Eligible for Rs {amount} refund ({line.get('name', sku)}).",
+            "item_name": line.get("name", sku),
+            "qty": int(line.get("qty", 1)),
+        }
+
+    def _check_rate_limit(request: Request) -> None:
+        if rate_limit <= 0:
+            return
+        client_host = request.client.host if request.client else "unknown"
+        now = time.monotonic()
+        recent = [ts for ts in rate_buckets.get(client_host, []) if now - ts < 60.0]
+        if len(recent) >= rate_limit:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many requests. Please wait a minute and try again.",
+            )
+        recent.append(now)
+        rate_buckets[client_host] = recent
+
+    @api.middleware("http")
+    async def add_security_headers(request: Request, call_next: Any) -> Any:
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    @api.get("/", response_class=HTMLResponse)
+    @api.get("/customer", response_class=HTMLResponse)
+    @api.get("/staff", response_class=HTMLResponse)
+    @api.get("/admin", response_class=HTMLResponse)
+    def index() -> HTMLResponse:
+        html_path = FRONTEND_DIR / "index.html"
+        if not html_path.exists():
+            return HTMLResponse("<h1>QuickBasket Support Copilot</h1>")
+        return HTMLResponse(html_path.read_text(encoding="utf-8"))
+
+    @api.get("/vendor/{filename}")
+    def vendor_asset(filename: str) -> Response:
+        if filename not in ("marked.min.js", "purify.min.js"):
+            raise HTTPException(status_code=404, detail="Asset not found.")
+        asset_path = FRONTEND_DIR / "vendor" / filename
+        if not asset_path.exists():
+            raise HTTPException(status_code=404, detail="Asset not found.")
+        return Response(
+            content=asset_path.read_text(encoding="utf-8"),
+            media_type="application/javascript",
+        )
+
+    @api.get("/health")
+    def health() -> dict[str, bool]:
+        return {"ok": True}
+
+    def _try_fast_user_action(msg: str, user: dict[str, Any] | None, active_db: Any | None) -> dict[str, Any] | None:
+        if user is None or active_db is None or state["model"] is not None and type(state["model"]).__name__ == "FakeChatModel":
+            return None
+        if check_input(msg) is not None or is_off_topic(msg):
+            return None
+        low = " ".join(msg.lower().split())
+        uid = user["id"]
+
+        if re.search(r"\b(?:view|show|check|see)\s+(?:my\s+)?cart\b|\bmera\s+cart\b", low):
+            cart = active_db.get_cart(uid)
+            if not cart["items"]:
+                reply = "Your cart is currently empty."
+            else:
+                lines = [f"- {it['name']} x{it['qty']} — Rs {it['line_total']:,}" for it in cart["items"]]
+                reply = (
+                    "Here is your cart:\n"
+                    + "\n".join(lines)
+                    + f"\n\nSubtotal: Rs {cart['subtotal']:,} | Delivery Fee: Rs {cart['delivery_fee']:,} | **Total: Rs {cart['total']:,}**"
+                )
+            return {"reply": reply, "tool_steps": ["using view_cart"], "cart_picker": [], "cart_updated": False, "order_placed": False}
+
+        if re.match(r"^(?:make\s+my\s+order|place\s+my\s+order|order|i\s+want\s+to\s+buy|buy)(?:\s+(.*))?$", low) and not re.search(r"\b\d+\b", low):
+            cleaned = re.sub(r"^(?:make\s+my\s+order|place\s+my\s+order|order|i\s+want\s+to\s+buy|buy)\s*", "", low).strip()
+            parts = [p.strip() for p in re.split(r",|\band\b|\baur\b", cleaned) if p.strip()]
+            picker: list[dict[str, Any]] = []
+            seen: set[str] = set()
+            not_found: list[str] = []
+            if not parts:
+                for m in active_db.list_products():
+                    if int(m.get("stock", 0)) > 0 and len(picker) < 8:
+                        picker.append({
+                            "sku": m["sku"],
+                            "name": m["name"],
+                            "price": int(m["price"]),
+                            "stock": int(m["stock"]),
+                            "category": m.get("category", "grocery"),
+                            "is_fresh": bool(m.get("is_fresh", False)),
+                            "suggested_qty": 0,
+                        })
+            else:
+                for part in parts:
+                    matches = active_db.list_products(query=part)
+                    if not matches:
+                        not_found.append(part)
+                    else:
+                        for m in matches[:3]:
+                            if m["sku"] not in seen and int(m.get("stock", 0)) > 0:
+                                seen.add(m["sku"])
+                                picker.append({
+                                    "sku": m["sku"],
+                                    "name": m["name"],
+                                    "price": int(m["price"]),
+                                    "stock": int(m["stock"]),
+                                    "category": m.get("category", "grocery"),
+                                    "is_fresh": bool(m.get("is_fresh", False)),
+                                    "suggested_qty": 1,
+                                })
+            if picker:
+                msg_parts = ["Please select your quantities in the pop-up and click **OK — Add to Cart**."]
+                if not_found:
+                    msg_parts.append(f"Not available: {', '.join(not_found)}.")
+                return {
+                    "reply": " ".join(msg_parts),
+                    "tool_steps": ["using propose_cart_items"],
+                    "cart_picker": picker,
+                    "cart_updated": False,
+                    "order_placed": False,
+                }
+
+        if re.search(r"\b(?:track\s+my\s+orders?|show\s+my\s+orders?|mere\s+orders?)\b|(?<!make\s)(?<!place\s)(?<!create\s)\bmy\s+orders?\b", low):
+            orders = active_db.list_user_orders(uid)
+            if not orders:
+                reply = "You have not placed any orders yet."
+            else:
+                lines = [f"- **{o['id']}** ({o['status']}) — Rs {int(o['total']):,}" for o in orders[:5]]
+                reply = "Your recent orders:\n" + "\n".join(lines)
+            return {"reply": reply, "tool_steps": ["using my_orders"], "cart_picker": [], "cart_updated": False, "order_placed": False}
+        return None
+
+    @api.post("/chat")
+    def chat(req: ChatRequest, request: Request) -> dict[str, Any]:
+        _check_rate_limit(request)
+        thread_id = req.thread_id or uuid.uuid4().hex[:8]
+        user = _optional_user(request)
+        fast = _try_fast_user_action(req.message, user, _get_db())
+        if fast is not None:
+            return {"thread_id": thread_id, "pending_approval": None, **fast}
+        agent = _get_agent()
+        cfg = {"configurable": {"thread_id": thread_id}}
+        tok = set_active_user_id(user["id"] if user else None)
+        ptok = init_cart_picker()
+        try:
+            result = agent.invoke({"messages": [{"role": "user", "content": req.message}]}, config=cfg)
+            cart_picker = get_cart_picker()
+        except Exception as exc:
+            log_event(
+                log_file,
+                "error",
+                level="ERROR",
+                thread_id=thread_id,
+                where="api:chat",
+                error=str(exc),
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="The support service is temporarily busy. Please try again in a moment.",
+            ) from exc
+        finally:
+            reset_cart_picker(ptok)
+            reset_active_user_id(tok)
+        tool_steps = _extract_tool_steps(result)
+        cart_updated = any(
+            s in " ".join(tool_steps)
+            for s in ("add_to_cart", "add_multiple_to_cart", "remove_from_cart", "place_order")
+        )
+        order_placed = any("place_order" in s for s in tool_steps)
+
+        pending = _extract_pending_approval(result)
+        if pending is not None:
+            args = pending.get("args", {})
+            order_id = str(args.get("order_id", ""))
+            sku = str(args.get("sku", ""))
+            reason = str(args.get("reason", ""))
+            chk = _get_store().check_refund(order_id, sku, reason)
+            order = _get_store().get_order(order_id)
+            item_name = sku
+            if order:
+                for line in order.get("items", []):
+                    if str(line.get("sku", "")).upper() == sku.strip().upper():
+                        item_name = str(line.get("name", sku))
+                        break
+            pending_approvals[thread_id] = {
+                "thread_id": thread_id,
+                "tool": pending.get("tool", "issue_refund"),
+                "order_id": order_id,
+                "sku": sku,
+                "item_name": item_name,
+                "amount": int(chk.get("amount", 0)),
+                "reason": reason,
+                "args": args,
+            }
+            return {
+                "thread_id": thread_id,
+                "reply": PENDING_CUSTOMER_REPLY,
+                "tool_steps": tool_steps,
+                "pending_approval": pending,
+            }
+
+        pending_approvals.pop(thread_id, None)
+        return {
+            "thread_id": thread_id,
+            "reply": _extract_reply(result),
+            "tool_steps": tool_steps,
+            "pending_approval": None,
+            "cart_picker": cart_picker,
+            "cart_updated": cart_updated,
+            "order_placed": order_placed,
+        }
+
+    @api.post("/chat/stream")
+    def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
+        res = chat(req, request)
+
+        def _gen() -> Any:
+            reply = str(res.get("reply") or "")
+            words = reply.split(" ")
+            for i in range(0, len(words), 3):
+                chunk = " ".join(words[i : i + 3])
+                if i + 3 < len(words):
+                    chunk += " "
+                yield f"data: {json.dumps({'type': 'chunk', 'text': chunk})}\n\n"
+            yield f"data: {json.dumps({'type': 'done', 'payload': res})}\n\n"
+
+        return StreamingResponse(_gen(), media_type="text/event-stream")
+
+    @api.get("/pending")
+    def pending() -> dict[str, list[dict[str, Any]]]:
+        return {"pending": list(pending_approvals.values())}
+
+    @api.post("/approve")
+    def approve(req: ApproveRequest) -> dict[str, Any]:
+        if req.thread_id not in pending_approvals:
+            raise HTTPException(status_code=400, detail="No pending approval for this thread.")
+
+        agent = _get_agent()
+        clean_reason = mask_pii(req.reason.strip()[:200])
+        reason = clean_reason or (
+            "approved by staff" if req.decision == "approve" else "rejected by staff"
+        )
+        log_event(
+            log_file,
+            "approval",
+            level="INFO",
+            thread_id=req.thread_id,
+            tool="issue_refund",
+            decision=req.decision,
+            reason=reason,
+        )
+
+        decision_payload = (
+            {"type": "approve"}
+            if req.decision == "approve"
+            else {"type": "reject", "message": reason}
+        )
+        cfg = {"configurable": {"thread_id": req.thread_id}}
+        result = agent.invoke(Command(resume={"decisions": [decision_payload]}), config=cfg)
+
+        next_pending = _extract_pending_approval(result)
+        if next_pending is None:
+            pending_approvals.pop(req.thread_id, None)
+
+        return {
+            "thread_id": req.thread_id,
+            "reply": _extract_reply(result),
+            "pending_approval": next_pending,
+        }
+
+    @api.post("/triage")
+    def triage(req: TriageRequest, request: Request) -> dict[str, Any]:
+        _check_rate_limit(request)
+        err = check_input(req.message)
+        if err == "empty":
+            raise HTTPException(status_code=400, detail="Message cannot be empty.")
+        if err == "too_long":
+            raise HTTPException(status_code=400, detail="Message exceeds 1,000 characters.")
+        result = triage_message(req.message, _get_model())
+        return result.model_dump()
+
+    @api.get("/orders/{order_id}")
+    def get_order_endpoint(order_id: str) -> dict[str, Any]:
+        order = _get_store().get_order(order_id)
+        if order is None:
+            raise HTTPException(status_code=404, detail="Order not found.")
+        return order
+
+    @api.get("/products")
+    def search_products_endpoint(q: str = "") -> dict[str, list[dict[str, Any]]]:
+        return {"products": _get_store().find_products(q)}
+
+    @api.post("/refund-check")
+    def refund_check_endpoint(req: RefundCheckRequest) -> dict[str, Any]:
+        return _get_store().check_refund(req.order_id, req.sku, req.reason)
+
+    @api.get("/tickets")
+    def list_tickets_endpoint() -> dict[str, list[dict[str, Any]]]:
+        return {"tickets": _get_store().list_tickets()}
+
+    @api.post("/tickets")
+    def create_ticket_endpoint(req: TicketCreateRequest) -> dict[str, Any]:
+        res = _get_store().create_ticket(
+            summary=req.summary,
+            category=req.category,
+            priority=req.priority,
+            order_id=req.order_id,
+        )
+        if not res.get("ok"):
+            raise HTTPException(status_code=400, detail=res.get("error", "Invalid ticket."))
+        return res
+
+    @api.get("/logs")
+    def logs(last: int = 20) -> dict[str, Any]:
+        summary = summarize_logs(log_file)
+        recent: list[dict[str, Any]] = []
+        if log_file.exists():
+            lines = log_file.read_text(encoding="utf-8").splitlines()[-last:]
+            for line in lines:
+                try:
+                    recent.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        return {"summary": summary, "recent": recent}
+
+    @api.get("/logs/export", response_class=PlainTextResponse)
+    def export_logs_endpoint() -> PlainTextResponse:
+        content = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
+        return PlainTextResponse(
+            content=content,
+            media_type="application/x-ndjson",
+            headers={"Content-Disposition": 'attachment; filename="copilot-logs.jsonl"'},
+        )
+
+    # ── Auth & Storefront Endpoints ──────────────────────────────────
+
+    @api.post("/auth/signup")
+    def auth_signup(req: SignupRequest) -> dict[str, Any]:
+        active_db = _get_db()
+        if active_db is None:
+            raise HTTPException(status_code=503, detail="Supabase is not configured.")
+        try:
+            return active_db.signup(req.email, req.password, req.full_name)
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.post("/auth/login")
+    def auth_login(req: LoginRequest) -> dict[str, Any]:
+        active_db = _get_db()
+        if active_db is None:
+            raise HTTPException(status_code=503, detail="Supabase is not configured.")
+        try:
+            return active_db.login(req.email, req.password)
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.get("/auth/me")
+    def auth_me(request: Request) -> dict[str, Any]:
+        return {"user": _require_user(request)}
+
+    @api.get("/store/products")
+    def store_products(q: str = "", category: str = "") -> dict[str, list[dict[str, Any]]]:
+        active_db = _get_db()
+        if active_db is not None:
+            try:
+                return {"products": active_db.list_products(query=q, category=category)}
+            except SupabaseError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        return {"products": _get_store().find_products(q)}
+
+    @api.get("/cart")
+    def get_cart_endpoint(request: Request) -> dict[str, Any]:
+        user = _require_user(request)
+        try:
+            return _get_db().get_cart(user["id"])
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.post("/cart/add")
+    def add_cart_endpoint(req: CartAddRequest, request: Request) -> dict[str, Any]:
+        user = _require_user(request)
+        try:
+            return _get_db().add_to_cart(user["id"], req.sku, req.qty)
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.patch("/cart/item")
+    def update_cart_endpoint(req: CartUpdateRequest, request: Request) -> dict[str, Any]:
+        user = _require_user(request)
+        try:
+            return _get_db().update_cart_qty(user["id"], req.sku, req.qty)
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.delete("/cart/item/{sku}")
+    def delete_cart_endpoint(sku: str, request: Request) -> dict[str, Any]:
+        user = _require_user(request)
+        try:
+            return _get_db().remove_from_cart(user["id"], sku)
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.post("/checkout")
+    def checkout_endpoint(req: CheckoutRequest, request: Request) -> dict[str, Any]:
+        user = _require_user(request)
+        try:
+            order = _get_db().checkout(
+                user["id"],
+                req.ship_name,
+                req.ship_phone,
+                req.ship_address,
+                req.payment_method,
+            )
+            log_event(
+                log_file,
+                "order_placed",
+                level="INFO",
+                order_id=order.get("order_id"),
+                total=order.get("total"),
+            )
+            return order
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.get("/my-orders")
+    def my_orders_endpoint(request: Request) -> dict[str, list[dict[str, Any]]]:
+        user = _require_user(request)
+        try:
+            return {"orders": _get_db().list_user_orders(user["id"])}
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.get("/my-orders/{order_id}")
+    def my_order_detail_endpoint(order_id: str, request: Request) -> dict[str, Any]:
+        user = _require_user(request)
+        try:
+            order = _get_db().get_user_order(user["id"], order_id)
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        if order is None:
+            order = _get_store().get_order(order_id)
+        if order is None:
+            raise HTTPException(status_code=404, detail="Order not found.")
+        return order
+
+    @api.post("/refund-request")
+    def refund_request_endpoint(req: RefundUserRequest, request: Request) -> dict[str, Any]:
+        user = _require_user(request)
+        resolved_sku = req.sku.strip()
+        if not resolved_sku and req.product_name.strip():
+            pname = req.product_name.strip().lower()
+            order = _get_store().get_order(req.order_id) or _get_db().get_user_order(user["id"], req.order_id)
+            if order:
+                for line in order.get("items", []):
+                    if pname in str(line.get("name", "")).lower() or pname == str(line.get("sku", "")).lower():
+                        resolved_sku = str(line.get("sku", ""))
+                        break
+            if not resolved_sku:
+                matches = _get_store().find_products(req.product_name.strip()) or _get_db().list_products(query=req.product_name.strip())
+                if matches:
+                    resolved_sku = str(matches[0].get("sku", ""))
+        if not resolved_sku:
+            return {
+                "ok": False,
+                "eligible": False,
+                "amount": 0,
+                "message": f"Product '{req.product_name or req.sku}' not found.",
+            }
+
+        sb_order = _get_db().get_user_order(user["id"], req.order_id) if _get_db() is not None else None
+        legacy_order = _get_store().get_order(req.order_id)
+
+        if legacy_order is not None:
+            chk = _get_store().check_refund(req.order_id, resolved_sku, req.reason)
+            order_meta = legacy_order
+        elif sb_order is not None:
+            chk = _check_supabase_order_refund(sb_order, resolved_sku, req.reason)
+            order_meta = sb_order
+        else:
+            return {"ok": False, "eligible": False, "amount": 0, "message": f"Order {req.order_id} not found."}
+
+        if not chk.get("eligible"):
+            return {"ok": False, **chk}
+
+        ticket = _get_store().create_ticket(
+            summary=f"Refund request: {req.order_id} / {resolved_sku} ({req.reason}) - Rs {chk['amount']}",
+            category="refund",
+            priority="normal",
+            order_id=req.order_id,
+        )
+        # Save detailed refund request for CEO Admin Panel review
+        item_name = chk.get("item_name") or req.product_name or resolved_sku
+        qty = chk.get("qty", 1)
+        for line in order_meta.get("items", []):
+            if str(line.get("sku", "")).upper() == resolved_sku.upper():
+                item_name = line.get("name", item_name)
+                qty = line.get("qty", qty)
+                break
+        refunds = _load_refunds()
+        ref_entry = {
+            "id": f"REF-{uuid.uuid4().hex[:6].upper()}",
+            "ticket_id": ticket.get("ticket_id"),
+            "user_id": user["id"],
+            "order_id": order_meta.get("order_id") or order_meta.get("id") or req.order_id,
+            "customer_name": order_meta.get("ship_name") or order_meta.get("customer_name") or user.get("full_name") or user.get("email"),
+            "order_date": str(order_meta.get("created_at") or order_meta.get("placed_on") or "")[:10],
+            "delivered_at": str(order_meta.get("delivered_at") or order_meta.get("delivered_on") or "")[:10],
+            "sku": resolved_sku,
+            "item_name": item_name,
+            "qty": qty,
+            "amount": int(chk["amount"]),
+            "reason": req.reason,
+            "status": "pending_ceo",
+        }
+        refunds.insert(0, ref_entry)
+        _save_refunds(refunds)
+        log_event(
+            log_file,
+            "refund_request",
+            level="INFO",
+            order_id=req.order_id,
+            sku=resolved_sku,
+            amount=chk["amount"],
+            ticket_id=ticket.get("ticket_id"),
+        )
+        return {"ok": True, **chk, "ticket_id": ticket.get("ticket_id"), "refund_id": ref_entry["id"]}
+
+    @api.get("/my-refunds")
+    def my_refunds_endpoint(request: Request) -> dict[str, list[dict[str, Any]]]:
+        user = _require_user(request)
+        rows = [r for r in _load_refunds() if r.get("user_id") == user["id"]]
+        return {"refunds": rows}
+
+    @api.post("/staff/chat")
+    def staff_chat_endpoint(req: ChatRequest, request: Request) -> dict[str, Any]:
+        _require_staff(request)
+        _check_rate_limit(request)
+        thread_id = req.thread_id or ("staff_" + uuid.uuid4().hex[:8])
+        staff_agent = _get_staff_agent()
+        cfg = {"configurable": {"thread_id": thread_id}}
+        try:
+            result = staff_agent.invoke({"messages": [{"role": "user", "content": req.message}]}, config=cfg)
+        except Exception as exc:
+            log_event(log_file, "error", level="ERROR", thread_id=thread_id, where="api:staff_chat", error=str(exc))
+            raise HTTPException(status_code=503, detail="Staff Copilot is temporarily busy.") from exc
+        steps = _extract_tool_steps(result)
+        updated = any(
+            s in " ".join(steps)
+            for s in ("create_restock_request", "refill_arrived_stock", "update_order_status")
+        )
+        return {
+            "thread_id": thread_id,
+            "reply": _extract_reply(result),
+            "tool_steps": steps,
+            "updated": updated,
+        }
+
+    # ── Staff & Admin (CEO) Endpoints ────────────────────────────────
+
+    @api.get("/admin/refunds")
+    def admin_list_refunds(request: Request) -> dict[str, list[dict[str, Any]]]:
+        _require_admin(request)
+        return {"refunds": _load_refunds()}
+
+    @api.post("/admin/refunds/{refund_id}/decide")
+    def admin_decide_refund(refund_id: str, req: RefundDecisionRequest, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        rows = _load_refunds()
+        target = next((r for r in rows if r["id"] == refund_id), None)
+        if not target:
+            raise HTTPException(status_code=404, detail="Refund request not found.")
+        target["status"] = "approved" if req.decision == "approve" else "rejected"
+        _save_refunds(rows)
+        log_event(log_file, "ceo_refund_decision", level="INFO", refund_id=refund_id, decision=req.decision)
+        return {"ok": True, "refund": target}
+
+    @api.get("/admin/stats")
+    def admin_stats(request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        active_db = _get_db()
+        orders = active_db.list_all_orders()
+        prods = active_db.list_products()
+        users = active_db.list_profiles()
+        restocks = _load_restocks()
+        return {
+            "total_orders": len(orders),
+            "total_revenue": sum(int(o.get("total", 0)) for o in orders),
+            "out_of_stock": sum(1 for p in prods if int(p.get("stock", 0)) <= 0),
+            "staff_count": sum(1 for u in users if u.get("role") in {"staff", "admin"}),
+            "pending_restocks": sum(1 for r in restocks if r.get("status") == "pending_ceo"),
+            "orders": orders[:10],
+        }
+
+    @api.post("/admin/staff/create")
+    def admin_create_staff_endpoint(req: CreateStaffRequest, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        try:
+            staff = _get_db().admin_create_staff(req.email, req.password, req.full_name)
+            log_event(log_file, "staff_created", level="INFO", staff_id=staff.get("id"))
+            return {"ok": True, "staff": staff}
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.post("/admin/products")
+    def admin_create_product_endpoint(req: CreateProductRequest, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        try:
+            prod = _get_db().admin_create_product(
+                req.sku, req.name, req.category, req.price, req.stock, req.is_fresh
+            )
+            log_event(log_file, "product_created", level="INFO", sku=prod.get("sku"))
+            return {"ok": True, "product": prod}
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.get("/admin/users")
+    def admin_list_users(request: Request, q: str = "") -> dict[str, list[dict[str, Any]]]:
+        _require_admin(request)
+        try:
+            return {"users": _get_db().list_profiles(q)}
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.post("/admin/users/{user_id}/role")
+    def admin_set_role(user_id: str, req: RoleUpdateRequest, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        try:
+            updated = _get_db().update_user_role(user_id, req.role)
+            log_event(log_file, "role_updated", level="INFO", target_user=user_id, role=req.role)
+            return {"ok": True, "profile": updated}
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.get("/staff/orders")
+    def staff_list_orders(request: Request) -> dict[str, list[dict[str, Any]]]:
+        _require_staff(request)
+        try:
+            return {"orders": _get_db().list_all_orders()}
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.patch("/staff/orders/{order_id}/status")
+    def staff_update_order_status(order_id: str, req: OrderStatusRequest, request: Request) -> dict[str, Any]:
+        _require_staff(request)
+        try:
+            updated = _get_db().update_order_status(order_id, req.status)
+            log_event(log_file, "order_status_updated", level="INFO", order_id=order_id, status=req.status)
+            return {"ok": True, "order": updated}
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.get("/restock-requests")
+    def list_restock_requests(request: Request) -> dict[str, list[dict[str, Any]]]:
+        _require_staff(request)
+        return {"requests": _load_restocks()}
+
+    @api.post("/restock-requests")
+    def create_restock_request(req: RestockCreateRequest, request: Request) -> dict[str, Any]:
+        user = _require_staff(request)
+        if not req.items:
+            raise HTTPException(status_code=400, detail="Select at least one item to restock.")
+        rows = _load_restocks()
+        entry = {
+            "id": f"RST-{uuid.uuid4().hex[:6].upper()}",
+            "created_by": user.get("full_name") or user.get("email") or user.get("id"),
+            "status": "pending_ceo",
+            "ordered_qty": 0,
+            "items": [
+                {"sku": str(it["sku"]), "name": str(it.get("name", it["sku"]))}
+                for it in req.items
+                if it.get("sku")
+            ],
+        }
+        if not entry["items"]:
+            raise HTTPException(status_code=400, detail="No valid items provided.")
+        rows.insert(0, entry)
+        _save_restocks(rows)
+        log_event(log_file, "restock_requested", level="INFO", restock_id=entry["id"], count=len(entry["items"]))
+        return {"ok": True, "request": entry}
+
+    @api.post("/restock-requests/{req_id}/order")
+    def ceo_order_restock(req_id: str, req: RestockOrderRequest, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        if req.qty <= 0:
+            raise HTTPException(status_code=400, detail="Order quantity must be positive.")
+        rows = _load_restocks()
+        target = next((r for r in rows if r["id"] == req_id), None)
+        if not target:
+            raise HTTPException(status_code=404, detail="Restock request not found.")
+        target["status"] = "ordered_arrived"
+        target["ordered_qty"] = int(req.qty)
+        _save_restocks(rows)
+        log_event(log_file, "restock_ordered_by_ceo", level="INFO", restock_id=req_id, qty=req.qty)
+        return {"ok": True, "request": target}
+
+    @api.post("/restock-requests/{req_id}/refill")
+    def staff_refill_restock(req_id: str, request: Request) -> dict[str, Any]:
+        _require_staff(request)
+        rows = _load_restocks()
+        target = next((r for r in rows if r["id"] == req_id), None)
+        if not target:
+            raise HTTPException(status_code=404, detail="Restock request not found.")
+        if target["status"] != "ordered_arrived":
+            raise HTTPException(status_code=400, detail="Restock order has not arrived from CEO yet.")
+        qty = int(target.get("ordered_qty", 25)) or 25
+        for it in target["items"]:
+            _get_db().refill_product_stock(it["sku"], qty)
+        target["status"] = "refilled"
+        _save_restocks(rows)
+        log_event(log_file, "restock_refilled", level="INFO", restock_id=req_id, qty=qty)
+        return {"ok": True, "request": target}
+
+    return api
+
+
+app = create_app()
