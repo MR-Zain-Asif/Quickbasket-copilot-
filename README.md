@@ -200,21 +200,6 @@ Open **`http://127.0.0.1:8000`** in your browser.
 
 ---
 
-## Vercel Deployment (Environment Variables)
-
-Add these in **Vercel Dashboard → Project → Settings → Environment Variables**:
-
-| Variable | Example / Value |
-|---|---|
-| `GROQ_API_KEY` | `gsk_...` |
-| `MODEL` | `groq:openai/gpt-oss-20b` |
-| `SUPABASE_URL` | `https://your-project.supabase.co` |
-| `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...` |
-| `SUPABASE_SECRET_KEY` | `sb_secret_...` |
-| `ADMIN_EMAIL` | `quickbasket@gmail.com` |
-| `STORE_TODAY` | `2026-12-21` |
-| `REQUESTS_PER_MINUTE` | `30` |
-
 <div align="center">
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%" alt="divider" />
