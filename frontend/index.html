@@ -653,11 +653,11 @@
   let currentUser = null;
   let pickerItems = [];
   let cartSkus = new Set();
-  let chatThreadId = localStorage.getItem('qb_thread') || ('thr_' + Math.random().toString(36).slice(2, 10));
-  localStorage.setItem('qb_thread', chatThreadId);
+  let chatThreadId = sessionStorage.getItem('qb_thread') || ('thr_' + Math.random().toString(36).slice(2, 10));
+  sessionStorage.setItem('qb_thread', chatThreadId);
 
-  function getToken() { return localStorage.getItem('qb_token') || ''; }
-  function setToken(t) { if (t) localStorage.setItem('qb_token', t); else localStorage.removeItem('qb_token'); }
+  function getToken() { return sessionStorage.getItem('qb_token') || ''; }
+  function setToken(t) { if (t) sessionStorage.setItem('qb_token', t); else sessionStorage.removeItem('qb_token'); }
 
   function showToast(msg) {
     const el = document.getElementById('toast');
