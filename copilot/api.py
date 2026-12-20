@@ -292,6 +292,12 @@ def create_app(
     refund_file = log_file.parent / "refund_requests.json"
 
     def _load_restocks() -> list[dict[str, Any]]:
+        active_db = _get_db()
+        if active_db is not None and hasattr(active_db, "load_portal_records") and getattr(active_db, "secret_key", ""):
+            try:
+                return active_db.load_portal_records("RESTOCK")
+            except Exception:
+                pass
         if not restock_file.exists():
             return []
         try:
@@ -300,10 +306,23 @@ def create_app(
             return []
 
     def _save_restocks(rows: list[dict[str, Any]]) -> None:
+        active_db = _get_db()
+        if active_db is not None and hasattr(active_db, "save_portal_records") and getattr(active_db, "secret_key", ""):
+            try:
+                active_db.save_portal_records("RESTOCK", rows)
+                return
+            except Exception:
+                pass
         restock_file.parent.mkdir(parents=True, exist_ok=True)
         restock_file.write_text(json.dumps(rows, indent=2), encoding="utf-8")
 
     def _load_refunds() -> list[dict[str, Any]]:
+        active_db = _get_db()
+        if active_db is not None and hasattr(active_db, "load_portal_records") and getattr(active_db, "secret_key", ""):
+            try:
+                return active_db.load_portal_records("REFUND")
+            except Exception:
+                pass
         if not refund_file.exists():
             return []
         try:
@@ -312,6 +331,13 @@ def create_app(
             return []
 
     def _save_refunds(rows: list[dict[str, Any]]) -> None:
+        active_db = _get_db()
+        if active_db is not None and hasattr(active_db, "save_portal_records") and getattr(active_db, "secret_key", ""):
+            try:
+                active_db.save_portal_records("REFUND", rows)
+                return
+            except Exception:
+                pass
         refund_file.parent.mkdir(parents=True, exist_ok=True)
         refund_file.write_text(json.dumps(rows, indent=2), encoding="utf-8")
 

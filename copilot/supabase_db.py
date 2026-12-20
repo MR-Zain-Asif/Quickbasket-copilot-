@@ -743,3 +743,49 @@ class SupabaseDB:
         )
         self._products_cache = None
         return rows[0] if isinstance(rows, list) and rows else {"sku": sku_norm, "name": name.strip(), "price": price, "stock": stock}
+
+    def load_portal_records(self, prefix: str) -> list[dict[str, Any]]:
+        """Load persistent portal records (RESTOCK / REFUND) from Supabase."""
+        rows = self._request(
+            "GET",
+            "/rest/v1/staff_keys",
+            headers=self._service_headers(),
+            params={"key_hash": f"like.{prefix}:*", "order": "created_at.desc", "select": "*"},
+        ) or []
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                out.append(json.loads(r.get("label") or "{}"))
+            except Exception:
+                continue
+        return out
+
+    def save_portal_records(self, prefix: str, records: list[dict[str, Any]]) -> None:
+        """Persist portal records (RESTOCK / REFUND) to Supabase."""
+        for rec in records:
+            rid = str(rec.get("id") or "")
+            if not rid:
+                continue
+            kh = f"{prefix}:{rid}"
+            existing = self._request(
+                "GET",
+                "/rest/v1/staff_keys",
+                headers=self._service_headers(),
+                params={"key_hash": f"eq.{kh}", "select": "id"},
+            )
+            payload = {"label": json.dumps(rec, ensure_ascii=False), "used_by": str(rec.get("status", ""))}
+            if existing:
+                self._request(
+                    "PATCH",
+                    "/rest/v1/staff_keys",
+                    headers=self._service_headers(),
+                    params={"key_hash": f"eq.{kh}"},
+                    json_body=payload,
+                )
+            else:
+                self._request(
+                    "POST",
+                    "/rest/v1/staff_keys",
+                    headers=self._service_headers(),
+                    json_body={"key_hash": kh, **payload, "created_at": _now_iso()},
+                )
