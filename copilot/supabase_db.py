@@ -773,7 +773,7 @@ class SupabaseDB:
                 headers=self._service_headers(),
                 params={"key_hash": f"eq.{kh}", "select": "id"},
             )
-            payload = {"label": json.dumps(rec, ensure_ascii=False), "used_by": str(rec.get("status", ""))}
+            payload = {"label": json.dumps(rec, ensure_ascii=False)}
             if existing:
                 self._request(
                     "PATCH",

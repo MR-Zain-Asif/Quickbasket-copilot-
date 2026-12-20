@@ -431,7 +431,10 @@
               <strong>QuickBasket AI Copilot</strong>
               <span class="badge fresh" style="margin-left:8px;">Online</span>
             </div>
-            <span style="font-size:0.8rem;color:var(--muted);">Orders, Cart, Tracking &amp; Refunds</span>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span style="font-size:0.8rem;color:var(--muted);">Orders, Cart, Tracking &amp; Refunds</span>
+              <button class="btn secondary sm" onclick="clearChatHistory('customer')">Clear Chat</button>
+            </div>
           </div>
           <div id="chatMsgs" class="chat-msgs" aria-live="polite">
             <div class="msg bot">Assalam-o-Alaikum! Main QuickBasket AI Copilot hoon. Aap mujhe bol kar products cart mein add karwa sakte hain, order place kar sakte hain, order track kar sakte hain, ya refund request kar sakte hain.</div>
@@ -778,9 +781,13 @@
     loadProfileDefaults();
     loadProducts();
     if (role === 'customer') {
+      restoreChatHistory('customer');
       loadCart();
       loadMyOrders();
       checkRefundNotifications();
+    }
+    if (role === 'staff') {
+      restoreChatHistory('staff');
     }
     if (role === 'admin') {
       showPanel('admin', document.getElementById('navAdminBtn'));
@@ -1067,7 +1074,53 @@
     }
   }
 
-  function appendMsg(role, text) {
+  function _chatStorageKey(scope) {
+    const uid = currentUser?.id || 'guest';
+    return (scope === 'staff' ? 'qb_staff_chat_' : 'qb_chat_') + uid;
+  }
+
+  function saveChatMsg(scope, role, text) {
+    try {
+      const key = _chatStorageKey(scope);
+      const list = JSON.parse(localStorage.getItem(key) || '[]');
+      list.push({ role, text });
+      if (list.length > 60) list.splice(0, list.length - 60);
+      localStorage.setItem(key, JSON.stringify(list));
+    } catch {}
+  }
+
+  function restoreChatHistory(scope) {
+    const box = document.getElementById(scope === 'staff' ? 'staffChatMsgs' : 'chatMsgs');
+    if (!box) return;
+    try {
+      const list = JSON.parse(localStorage.getItem(_chatStorageKey(scope)) || '[]');
+      if (!list.length) return;
+      box.innerHTML = '';
+      list.forEach(m => {
+        const div = document.createElement('div');
+        div.className = 'msg ' + m.role;
+        if (m.role === 'bot' && window.marked && window.DOMPurify) {
+          div.innerHTML = DOMPurify.sanitize(marked.parse(m.text));
+        } else {
+          div.textContent = m.text;
+        }
+        box.appendChild(div);
+      });
+      box.scrollTop = box.scrollHeight;
+    } catch {}
+  }
+
+  function clearChatHistory(scope) {
+    localStorage.removeItem(_chatStorageKey(scope));
+    const box = document.getElementById(scope === 'staff' ? 'staffChatMsgs' : 'chatMsgs');
+    if (box) {
+      box.innerHTML = scope === 'staff'
+        ? '<div class="msg bot">Staff Copilot ready! Ask about out-of-stock items, active orders, or type e.g. "Mark QB-1234 as packed".</div>'
+        : '<div class="msg bot">Assalam-o-Alaikum! Main QuickBasket AI Copilot hoon. Aap mujhe bol kar products cart mein add karwa sakte hain, order place kar sakte hain, order track kar sakte hain, ya refund request kar sakte hain.</div>';
+    }
+  }
+
+  function appendMsg(role, text, persist = true) {
     const box = document.getElementById('chatMsgs');
     const div = document.createElement('div');
     div.className = 'msg ' + role;
@@ -1078,6 +1131,7 @@
     }
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
+    if (persist) saveChatMsg('customer', role, text);
   }
 
   function sendQuickChat(text) {
@@ -1196,9 +1250,11 @@
         }
       }
       const data = finalPayload || { reply: fullText };
+      const finalReply = data.reply || fullText || 'Done.';
       if (data.reply && !fullText) {
-        botDiv.innerHTML = (window.marked && window.DOMPurify) ? DOMPurify.sanitize(marked.parse(data.reply)) : esc(data.reply);
+        botDiv.innerHTML = (window.marked && window.DOMPurify) ? DOMPurify.sanitize(marked.parse(finalReply)) : esc(finalReply);
       }
+      saveChatMsg('customer', 'bot', finalReply);
       loadCart();
       loadProducts();
       loadMyOrders();
@@ -1519,6 +1575,7 @@
     uDiv.className = 'msg user';
     uDiv.textContent = text;
     box.appendChild(uDiv);
+    saveChatMsg('staff', 'user', text);
     const think = document.createElement('div');
     think.className = 'msg bot';
     think.innerHTML = '<div class="thinking-dots"><span></span><span></span><span></span></div>';
@@ -1568,9 +1625,11 @@
         }
       }
       const data = finalPayload || { reply: fullText };
+      const finalReply = data.reply || fullText || '';
       if (data.reply && !fullText) {
-        bDiv.innerHTML = (window.marked && window.DOMPurify) ? DOMPurify.sanitize(marked.parse(data.reply)) : esc(data.reply);
+        bDiv.innerHTML = (window.marked && window.DOMPurify) ? DOMPurify.sanitize(marked.parse(finalReply)) : esc(finalReply);
       }
+      if (finalReply) saveChatMsg('staff', 'bot', finalReply);
       if (data.updated) loadStaffPortal();
     } catch (err) {
       think.remove();
