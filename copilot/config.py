@@ -53,11 +53,14 @@ def get_model() -> BaseChatModel:
         max_bucket_size=max(1, int(rpm)),
     )
 
-    return init_chat_model(
-        model_name,
-        max_retries=3,
-        rate_limiter=rate_limiter,
-    )
+    kwargs: dict[str, object] = {
+        "max_retries": 3,
+        "rate_limiter": rate_limiter,
+    }
+    if model_name.startswith("groq:") and "gpt-oss" in model_name:
+        kwargs["reasoning_effort"] = "low"
+
+    return init_chat_model(model_name, **kwargs)
 
 
 if __name__ == "__main__":

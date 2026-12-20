@@ -420,6 +420,17 @@ def create_app(
         low = " ".join(msg.lower().split())
         uid = user["id"]
 
+        if re.fullmatch(r"(?:hi|hello|hey|salam|assalam[- ]?o[- ]?alaikum|aoa|good\s+(?:morning|afternoon|evening)|thanks|thank\s+you|shukriya|bye|ok|okay)[!.?]*", low):
+            if any(w in low for w in ("thank", "shukriya")):
+                reply = "You're welcome! Let me know if you need anything else from QuickBasket."
+            elif "bye" in low:
+                reply = "Goodbye! Have a great day with QuickBasket."
+            elif any(w in low for w in ("salam", "aoa")):
+                reply = "Wa-alaikum-assalam! Welcome to QuickBasket. How can I help you with your groceries, cart, orders, or refunds today?"
+            else:
+                reply = "Hello! Welcome to QuickBasket. How can I help you with your groceries, cart, orders, or refunds today?"
+            return {"reply": reply, "tool_steps": [], "cart_picker": [], "cart_updated": False, "order_placed": False}
+
         if re.search(r"\b(?:view|show|check|see)\s+(?:my\s+)?cart\b|\bmera\s+cart\b", low):
             cart = active_db.get_cart(uid)
             if not cart["items"]:
@@ -433,14 +444,53 @@ def create_app(
                 )
             return {"reply": reply, "tool_steps": ["using view_cart"], "cart_picker": [], "cart_updated": False, "order_placed": False}
 
-        if re.match(r"^(?:make\s+my\s+order|place\s+my\s+order|order|i\s+want\s+to\s+buy|buy)(?:\s+(.*))?$", low) and not re.search(r"\b\d+\b", low):
-            cleaned = re.sub(r"^(?:make\s+my\s+order|place\s+my\s+order|order|i\s+want\s+to\s+buy|buy)\s*", "", low).strip()
+        if re.search(r"\b(?:add|put|cart|order|buy|mangwa|daal|dal|karo)\b", low) and re.search(r"\b\d+\b", low) and not re.search(r"\b(?:refund|return|cancel|track|status|remove|delete)\b", low):
+            cleaned = re.sub(r"\b(?:to\s+my\s+cart|to\s+cart|in\s+cart|into\s+cart|please|pls|all\s+of\s+this|add\s+to\s+cart|make\s+my\s+order|add|put|buy|order|karo|aur|and|mere|cart\s+mein)\b", ",", low)
+            pairs = re.findall(r"(\d+)\s+([a-z][a-z0-9\s]{1,35}?)(?=,|$|\band\b|\d)", cleaned)
+            if pairs:
+                added_lines: list[str] = []
+                errors: list[str] = []
+                last_cart: dict[str, Any] | None = None
+                for qty_s, raw_name in pairs:
+                    name_q = raw_name.strip(" .,-")
+                    if not name_q:
+                        continue
+                    qty = int(qty_s)
+                    matches = active_db.list_products(query=name_q)
+                    if not matches:
+                        errors.append(f"'{name_q}' not found")
+                        continue
+                    prod = matches[0]
+                    try:
+                        last_cart = active_db.add_to_cart(uid, prod["sku"], qty)
+                        added_lines.append(f"- {prod['name']} x{qty} (Rs {int(prod['price']) * qty:,})")
+                    except Exception as exc:
+                        errors.append(f"{prod['name']}: {exc}")
+                if added_lines or errors:
+                    parts = []
+                    if added_lines:
+                        parts.append("Added to your cart:\n" + "\n".join(added_lines))
+                    if errors:
+                        parts.append("Could not add: " + "; ".join(errors))
+                    if last_cart:
+                        parts.append(f"\nSubtotal: Rs {last_cart['subtotal']:,} | Delivery Fee: Rs {last_cart['delivery_fee']:,} | **Total: Rs {last_cart['total']:,}**")
+                    return {
+                        "reply": "\n".join(parts),
+                        "tool_steps": ["using add_multiple_to_cart"],
+                        "cart_picker": [],
+                        "cart_updated": bool(added_lines),
+                        "order_placed": False,
+                    }
+
+        if re.match(r"^(?:i\s+want\s+to\s+(?:order|buy)|want\s+to\s+(?:order|buy)|need\s+(?:to\s+)?(?:order|buy)|make\s+my\s+order|place\s+my\s+order|order|buy)(?:\s+(.*))?$", low) and not re.search(r"\b\d+\b", low):
+            cleaned = re.sub(r"^(?:i\s+want\s+to\s+(?:order|buy)|want\s+to\s+(?:order|buy)|need\s+(?:to\s+)?(?:order|buy)|make\s+my\s+order|place\s+my\s+order|order|buy)\s*", "", low).strip()
             parts = [p.strip() for p in re.split(r",|\band\b|\baur\b", cleaned) if p.strip()]
             picker: list[dict[str, Any]] = []
             seen: set[str] = set()
             not_found: list[str] = []
+            all_prods = active_db.list_products()
             if not parts:
-                for m in active_db.list_products():
+                for m in all_prods:
                     if int(m.get("stock", 0)) > 0 and len(picker) < 8:
                         picker.append({
                             "sku": m["sku"],
@@ -452,27 +502,60 @@ def create_app(
                             "suggested_qty": 0,
                         })
             else:
+                def _add_match(prod: dict[str, Any]) -> None:
+                    if prod["sku"] not in seen:
+                        if int(prod.get("stock", 0)) > 0:
+                            seen.add(prod["sku"])
+                            picker.append({
+                                "sku": prod["sku"],
+                                "name": prod["name"],
+                                "price": int(prod["price"]),
+                                "stock": int(prod["stock"]),
+                                "category": prod.get("category", "grocery"),
+                                "is_fresh": bool(prod.get("is_fresh", False)),
+                                "suggested_qty": 1,
+                            })
+                        elif prod["name"] not in not_found:
+                            not_found.append(f"{prod['name']} (out of stock)")
+
                 for part in parts:
                     matches = active_db.list_products(query=part)
-                    if not matches:
-                        not_found.append(part)
-                    else:
+                    if matches:
                         for m in matches[:3]:
-                            if m["sku"] not in seen and int(m.get("stock", 0)) > 0:
-                                seen.add(m["sku"])
-                                picker.append({
-                                    "sku": m["sku"],
-                                    "name": m["name"],
-                                    "price": int(m["price"]),
-                                    "stock": int(m["stock"]),
-                                    "category": m.get("category", "grocery"),
-                                    "is_fresh": bool(m.get("is_fresh", False)),
-                                    "suggested_qty": 1,
-                                })
-            if picker:
-                msg_parts = ["Please select your quantities in the pop-up and click **OK — Add to Cart**."]
+                            _add_match(m)
+                    else:
+                        # Handle space-separated items like "rice blender steam iron power bank"
+                        words = part.split()
+                        matched_any = False
+                        i = 0
+                        while i < len(words):
+                            found_here = False
+                            if i + 1 < len(words):
+                                two = f"{words[i]} {words[i + 1]}"
+                                m2 = active_db.list_products(query=two)
+                                if m2:
+                                    for m in m2[:2]:
+                                        _add_match(m)
+                                    i += 2
+                                    found_here = True
+                                    matched_any = True
+                            if not found_here:
+                                m1 = active_db.list_products(query=words[i])
+                                if m1:
+                                    for m in m1[:2]:
+                                        _add_match(m)
+                                    matched_any = True
+                                else:
+                                    not_found.append(words[i])
+                                i += 1
+                        if not matched_any and part not in not_found:
+                            not_found.append(part)
+            if picker or not_found:
+                msg_parts = []
+                if picker:
+                    msg_parts.append("Please select your quantities in the pop-up and click **OK — Add to Cart**.")
                 if not_found:
-                    msg_parts.append(f"Not available: {', '.join(not_found)}.")
+                    msg_parts.append(f"Currently unavailable: {', '.join(not_found)}.")
                 return {
                     "reply": " ".join(msg_parts),
                     "tool_steps": ["using propose_cart_items"],
@@ -573,19 +656,78 @@ def create_app(
 
     @api.post("/chat/stream")
     def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
-        res = chat(req, request)
+        _check_rate_limit(request)
+        thread_id = req.thread_id or uuid.uuid4().hex[:8]
+        user = _optional_user(request)
+        fast = _try_fast_user_action(req.message, user, _get_db())
 
-        def _gen() -> Any:
-            reply = str(res.get("reply") or "")
-            words = reply.split(" ")
-            for i in range(0, len(words), 3):
-                chunk = " ".join(words[i : i + 3])
-                if i + 3 < len(words):
-                    chunk += " "
-                yield f"data: {json.dumps({'type': 'chunk', 'text': chunk})}\n\n"
-            yield f"data: {json.dumps({'type': 'done', 'payload': res})}\n\n"
+        stream_headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        if fast is not None or (state["model"] is not None and type(state["model"]).__name__ == "FakeChatModel"):
+            res = {"thread_id": thread_id, "pending_approval": None, **fast} if fast is not None else chat(req, request)
 
-        return StreamingResponse(_gen(), media_type="text/event-stream")
+            def _fast_gen() -> Any:
+                reply = str(res.get("reply") or "")
+                words = reply.split(" ")
+                for i in range(0, len(words), 2):
+                    chunk = " ".join(words[i : i + 2]) + (" " if i + 2 < len(words) else "")
+                    yield f"data: {json.dumps({'type': 'chunk', 'text': chunk})}\n\n"
+                    time.sleep(0.015)
+                yield f"data: {json.dumps({'type': 'done', 'payload': res})}\n\n"
+
+            return StreamingResponse(_fast_gen(), media_type="text/event-stream", headers=stream_headers)
+
+        def _stream_gen() -> Any:
+            agent = _get_agent()
+            cfg = {"configurable": {"thread_id": thread_id}}
+            tok = set_active_user_id(user["id"] if user else None)
+            ptok = init_cart_picker()
+            full_reply = ""
+            tool_steps: list[str] = []
+            try:
+                for chunk, meta in agent.stream(
+                    {"messages": [{"role": "user", "content": req.message}]},
+                    config=cfg,
+                    stream_mode="messages",
+                ):
+                    if isinstance(chunk, AIMessage):
+                        if chunk.tool_calls:
+                            for tc in chunk.tool_calls:
+                                if tc.get("name"):
+                                    tool_steps.append(f"using {tc['name']}")
+                        if chunk.content and not chunk.tool_calls:
+                            piece = mask_pii(str(chunk.content))
+                            if "qb-secret" in (full_reply + piece).lower():
+                                continue
+                            full_reply += piece
+                            yield f"data: {json.dumps({'type': 'chunk', 'text': piece})}\n\n"
+                cart_picker = get_cart_picker()
+            except Exception as exc:
+                log_event(log_file, "error", level="ERROR", thread_id=thread_id, where="api:chat_stream", error=str(exc))
+                err_msg = "The support service is temporarily busy. Please try again in a moment."
+                yield f"data: {json.dumps({'type': 'chunk', 'text': err_msg})}\n\n"
+                yield f"data: {json.dumps({'type': 'done', 'payload': {'thread_id': thread_id, 'reply': err_msg}})}\n\n"
+                return
+            finally:
+                reset_cart_picker(ptok)
+                reset_active_user_id(tok)
+
+            cart_updated = any(
+                s in " ".join(tool_steps)
+                for s in ("add_to_cart", "add_multiple_to_cart", "remove_from_cart", "place_order")
+            )
+            order_placed = any("place_order" in s for s in tool_steps)
+            payload = {
+                "thread_id": thread_id,
+                "reply": full_reply,
+                "tool_steps": tool_steps,
+                "pending_approval": None,
+                "cart_picker": cart_picker,
+                "cart_updated": cart_updated,
+                "order_placed": order_placed,
+            }
+            yield f"data: {json.dumps({'type': 'done', 'payload': payload})}\n\n"
+
+        return StreamingResponse(_stream_gen(), media_type="text/event-stream", headers=stream_headers)
 
     @api.get("/pending")
     def pending() -> dict[str, list[dict[str, Any]]]:
@@ -892,11 +1034,100 @@ def create_app(
         rows = [r for r in _load_refunds() if r.get("user_id") == user["id"]]
         return {"refunds": rows}
 
+    def _try_fast_staff_action(msg: str, active_db: Any | None) -> dict[str, Any] | None:
+        if active_db is None or (state["model"] is not None and type(state["model"]).__name__ == "FakeChatModel"):
+            return None
+        if check_input(msg) is not None or is_off_topic(msg):
+            return None
+        low = " ".join(msg.lower().split())
+
+        if re.fullmatch(r"(?:hi|hello|hey|salam|assalam[- ]?o[- ]?alaikum|aoa|thanks|thank\s+you|shukriya|bye|ok|okay)[!.?]*", low):
+            return {
+                "reply": "Staff Copilot ready! Ask me to check out-of-stock items, list active orders, mark an order status, or request a restock (e.g. 'blender, 120').",
+                "tool_steps": [],
+                "updated": False,
+            }
+
+        if any(k in low for k in ("out of stock", "low stock", "check inventory", "stock check")):
+            prods = active_db.list_products()
+            oos = [p["name"] for p in prods if int(p.get("stock", 0)) <= 0]
+            low_s = [f"{p['name']} ({p['stock']} left)" for p in prods if 0 < int(p.get("stock", 0)) <= 5]
+            return {
+                "reply": "**Out of stock:** " + (", ".join(oos) if oos else "None") + "\n**Low stock (<=5):** " + (", ".join(low_s) if low_s else "None"),
+                "tool_steps": ["using check_inventory"],
+                "updated": False,
+            }
+
+        if any(k in low for k in ("active order", "pending order", "show order", "orders to pack", "all order")):
+            orders = active_db.list_all_orders()
+            active = [o for o in orders if o.get("status") not in {"delivered", "cancelled"}]
+            if not active:
+                return {"reply": "All customer orders are delivered or cancelled!", "tool_steps": ["using list_active_orders"], "updated": False}
+            lines = [f"- **{o['id']}** ({o['status']}) — {o.get('ship_name', '')} — Rs {int(o.get('total', 0)):,}" for o in active[:12]]
+            return {"reply": "Active orders:\n" + "\n".join(lines), "tool_steps": ["using list_active_orders"], "updated": False}
+
+        m_ord = re.search(r"\b(QB-?[A-Z0-9]+)\b", msg, re.IGNORECASE)
+        if m_ord:
+            oid = m_ord.group(1).upper()
+            new_status = "delivered" if "deliver" in low else ("out_for_delivery" if ("out for delivery" in low or "dispatch" in low) else ("packed" if "pack" in low else None))
+            if new_status:
+                try:
+                    updated = active_db.update_order_status(oid, new_status)
+                    log_event(log_file, "staff_copilot_order_update", level="INFO", order_id=oid, status=new_status)
+                    return {"reply": f"Order **{updated['order_id']}** marked as **{new_status}**.", "tool_steps": ["using update_order_status"], "updated": True}
+                except SupabaseError as exc:
+                    return {"reply": f"Could not update {oid}: {exc.message}", "tool_steps": [], "updated": False}
+
+        if "refill" in low:
+            rows = _load_restocks()
+            target = next((r for r in rows if r.get("status") == "ordered_arrived"), None)
+            if not target:
+                return {"reply": "No arrived restock shipment found ready to refill.", "tool_steps": ["using refill_arrived_stock"], "updated": False}
+            qty = int(target.get("ordered_qty", 25)) or 25
+            names = []
+            for it in target.get("items", []):
+                active_db.refill_product_stock(it["sku"], qty)
+                names.append(it["name"])
+            target["status"] = "refilled"
+            _save_restocks(rows)
+            return {"reply": f"Refilled **{', '.join(names)}** (+{qty} units each) into store stock!", "tool_steps": ["using refill_arrived_stock"], "updated": True}
+
+        # Quick restock pattern: "blender, 120" or "order 120 blender" or "restock blender 120"
+        m_qty = re.search(r"\b(\d+)\b", low)
+        if m_qty and not m_ord:
+            qty = int(m_qty.group(1))
+            name_q = re.sub(r"\b(order|restock|karna|hain|hai|honi|chahiye|quantity|qty|mujhe|ek|please|for)\b|\d+", " ", low)
+            name_q = " ".join(name_q.replace(",", " ").split())
+            if qty > 0 and name_q:
+                matches = active_db.list_products(query=name_q)
+                if matches:
+                    prod = matches[0]
+                    rows = _load_restocks()
+                    entry = {
+                        "id": f"RST-{uuid.uuid4().hex[:6].upper()}",
+                        "created_by": "Staff Copilot",
+                        "status": "pending_ceo",
+                        "ordered_qty": qty,
+                        "items": [{"sku": prod["sku"], "name": prod["name"], "requested_qty": qty}],
+                    }
+                    rows.insert(0, entry)
+                    _save_restocks(rows)
+                    log_event(log_file, "staff_copilot_restock_requested", level="INFO", restock_id=entry["id"], product=prod["name"], qty=qty)
+                    return {
+                        "reply": f"Restock request **{entry['id']}** for **{qty} x {prod['name']}** has been sent to the CEO!",
+                        "tool_steps": ["using create_restock_request"],
+                        "updated": True,
+                    }
+        return None
+
     @api.post("/staff/chat")
     def staff_chat_endpoint(req: ChatRequest, request: Request) -> dict[str, Any]:
         _require_staff(request)
         _check_rate_limit(request)
         thread_id = req.thread_id or ("staff_" + uuid.uuid4().hex[:8])
+        fast = _try_fast_staff_action(req.message, _get_db())
+        if fast is not None:
+            return {"thread_id": thread_id, **fast}
         staff_agent = _get_staff_agent()
         cfg = {"configurable": {"thread_id": thread_id}}
         try:
@@ -915,6 +1146,61 @@ def create_app(
             "tool_steps": steps,
             "updated": updated,
         }
+
+    @api.post("/staff/chat/stream")
+    def staff_chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
+        _require_staff(request)
+        _check_rate_limit(request)
+        thread_id = req.thread_id or ("staff_" + uuid.uuid4().hex[:8])
+        stream_headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        fast = _try_fast_staff_action(req.message, _get_db())
+
+        if fast is not None or (state["model"] is not None and type(state["model"]).__name__ == "FakeChatModel"):
+            res = {"thread_id": thread_id, **fast} if fast is not None else staff_chat_endpoint(req, request)
+
+            def _fast_gen() -> Any:
+                reply = str(res.get("reply") or "")
+                words = reply.split(" ")
+                for i in range(0, len(words), 2):
+                    chunk = " ".join(words[i : i + 2]) + (" " if i + 2 < len(words) else "")
+                    yield f"data: {json.dumps({'type': 'chunk', 'text': chunk})}\n\n"
+                    time.sleep(0.015)
+                yield f"data: {json.dumps({'type': 'done', 'payload': res})}\n\n"
+
+            return StreamingResponse(_fast_gen(), media_type="text/event-stream", headers=stream_headers)
+
+        def _stream_gen() -> Any:
+            staff_agent = _get_staff_agent()
+            cfg = {"configurable": {"thread_id": thread_id}}
+            full_reply = ""
+            steps: list[str] = []
+            try:
+                for chunk, meta in staff_agent.stream(
+                    {"messages": [{"role": "user", "content": req.message}]},
+                    config=cfg,
+                    stream_mode="messages",
+                ):
+                    if isinstance(chunk, AIMessage):
+                        if chunk.tool_calls:
+                            for tc in chunk.tool_calls:
+                                if tc.get("name"):
+                                    steps.append(f"using {tc['name']}")
+                        if chunk.content and not chunk.tool_calls:
+                            piece = mask_pii(str(chunk.content))
+                            if "qb-secret" in (full_reply + piece).lower():
+                                continue
+                            full_reply += piece
+                            yield f"data: {json.dumps({'type': 'chunk', 'text': piece})}\n\n"
+            except Exception as exc:
+                log_event(log_file, "error", level="ERROR", thread_id=thread_id, where="api:staff_chat_stream", error=str(exc))
+                err_msg = "Staff Copilot is temporarily busy."
+                yield f"data: {json.dumps({'type': 'chunk', 'text': err_msg})}\n\n"
+                yield f"data: {json.dumps({'type': 'done', 'payload': {'thread_id': thread_id, 'reply': err_msg, 'updated': False}})}\n\n"
+                return
+            updated = any(s in " ".join(steps) for s in ("create_restock_request", "refill_arrived_stock", "update_order_status"))
+            yield f"data: {json.dumps({'type': 'done', 'payload': {'thread_id': thread_id, 'reply': full_reply, 'tool_steps': steps, 'updated': updated}})}\n\n"
+
+        return StreamingResponse(_stream_gen(), media_type="text/event-stream", headers=stream_headers)
 
     # ── Staff & Admin (CEO) Endpoints ────────────────────────────────
 
