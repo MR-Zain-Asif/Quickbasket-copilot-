@@ -248,7 +248,7 @@
 <body>
 
   <!-- AUTH GATE -->
-  <div id="authView" class="auth-wrap">
+  <div id="authView" class="auth-wrap hidden">
     <div class="auth-orb one"></div>
     <div class="auth-orb two"></div>
     <div class="auth-orb three"></div>
@@ -723,14 +723,38 @@
   }
 
   async function initApp() {
-    if (!getToken()) return;
+    if (!getToken()) {
+      document.getElementById('authView').classList.remove('hidden');
+      return;
+    }
     try {
       const data = await apiFetch('/auth/me');
       currentUser = data.user;
       enterStore();
     } catch {
       setToken('');
+      document.getElementById('authView').classList.remove('hidden');
     }
+  }
+
+  let liveSyncTimer = null;
+
+  function startLiveSync(role) {
+    if (liveSyncTimer) clearInterval(liveSyncTimer);
+    liveSyncTimer = setInterval(() => {
+      if (document.hidden || !getToken() || !currentUser) return;
+      if (role === 'customer') {
+        loadProducts();
+        loadMyOrders();
+        checkRefundNotifications();
+      } else if (role === 'staff') {
+        loadStaffPortal();
+      } else if (role === 'admin') {
+        loadAdminStats();
+        loadAdminRestocks();
+        loadAdminRefunds();
+      }
+    }, 5000);
   }
 
   function enterStore() {
@@ -765,6 +789,7 @@
     } else {
       showPanel('store', document.querySelector('[data-panel=store]'));
     }
+    startLiveSync(role);
   }
 
   function loadProfileDefaults() {
@@ -791,6 +816,7 @@
   }
 
   function logout() {
+    if (liveSyncTimer) { clearInterval(liveSyncTimer); liveSyncTimer = null; }
     setToken('');
     currentUser = null;
     window.history.replaceState(null, '', '/');

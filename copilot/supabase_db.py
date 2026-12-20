@@ -339,7 +339,7 @@ class SupabaseDB:
 
     def list_products(self, query: str = "", category: str = "") -> list[dict[str, Any]]:
         now = time.monotonic()
-        if self._products_cache and now - self._products_cache[0] < 15.0:
+        if self._products_cache and now - self._products_cache[0] < 3.0:
             rows = self._products_cache[1]
         else:
             params: dict[str, str] = {"active": "eq.true", "order": "sku.asc", "select": "*"}
