@@ -532,6 +532,14 @@
         </div>
 
         <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:10px;">
+            <h2 style="margin:0;">Support Tickets Desk (AI &amp; Refund Review)</h2>
+            <button class="btn secondary sm" onclick="loadStaffDeskTickets()">Refresh Tickets</button>
+          </div>
+          <div id="staffDeskTicketsList"></div>
+        </div>
+
+        <div class="card">
           <h2 style="margin-top:0;">Customer Orders Control</h2>
           <div id="staffOrdersList"></div>
         </div>
@@ -659,8 +667,16 @@
   let chatThreadId = sessionStorage.getItem('qb_thread') || ('thr_' + Math.random().toString(36).slice(2, 10));
   sessionStorage.setItem('qb_thread', chatThreadId);
 
-  function getToken() { return sessionStorage.getItem('qb_token') || ''; }
-  function setToken(t) { if (t) sessionStorage.setItem('qb_token', t); else sessionStorage.removeItem('qb_token'); }
+  function getToken() { return localStorage.getItem('qb_token') || sessionStorage.getItem('qb_token') || ''; }
+  function setToken(t) {
+    if (t) { localStorage.setItem('qb_token', t); sessionStorage.setItem('qb_token', t); }
+    else { localStorage.removeItem('qb_token'); sessionStorage.removeItem('qb_token'); }
+  }
+  function getRefreshToken() { return localStorage.getItem('qb_refresh_token') || ''; }
+  function setRefreshToken(rt) {
+    if (rt) localStorage.setItem('qb_refresh_token', rt);
+    else localStorage.removeItem('qb_refresh_token');
+  }
 
   function showToast(msg) {
     const el = document.getElementById('toast');
@@ -673,13 +689,46 @@
     return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
   }
 
-  async function apiFetch(url, opts = {}) {
+  async function tryRefreshToken() {
+    const rt = getRefreshToken();
+    if (!rt) return false;
+    try {
+      const r = await fetch('/auth/refresh', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ refresh_token: rt }),
+      });
+      if (!r.ok) return false;
+      const d = await r.json().catch(() => ({}));
+      if (d.access_token) {
+        setToken(d.access_token);
+        if (d.refresh_token) setRefreshToken(d.refresh_token);
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  async function apiFetch(url, opts = {}, _retried = false) {
     const headers = Object.assign({'Content-Type': 'application/json'}, opts.headers || {});
     const tok = getToken();
     if (tok) headers['Authorization'] = 'Bearer ' + tok;
     const res = await fetch(url, Object.assign({}, opts, { headers }));
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || data.message || 'Request failed');
+    if (!res.ok) {
+      const msg = data.detail || data.message || 'Request failed';
+      if (res.status === 401 || /expired|invalid jwt/i.test(msg)) {
+        if (!_retried && await tryRefreshToken()) {
+          return apiFetch(url, opts, true);
+        }
+        if (typeof logout === 'function' && getToken()) {
+          logout();
+          if (typeof showAuthAlert === 'function') showAuthAlert('Session expired. Please login again.');
+        }
+        throw new Error('Session expired. Please login again.');
+      }
+      throw new Error(msg);
+    }
     return data;
   }
 
@@ -716,6 +765,7 @@
         return;
       }
       setToken(data.access_token);
+      if (data.refresh_token) setRefreshToken(data.refresh_token);
       currentUser = data.user;
       enterStore();
     } catch (err) {
@@ -825,6 +875,7 @@
   function logout() {
     if (liveSyncTimer) { clearInterval(liveSyncTimer); liveSyncTimer = null; }
     setToken('');
+    setRefreshToken('');
     currentUser = null;
     window.history.replaceState(null, '', '/');
     document.getElementById('appView').classList.add('hidden');
@@ -1220,11 +1271,8 @@
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.detail || 'Request failed');
       }
-      removeThinking();
       const box = document.getElementById('chatMsgs');
-      const botDiv = document.createElement('div');
-      botDiv.className = 'msg bot';
-      box.appendChild(botDiv);
+      let botDiv = null;
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -1241,6 +1289,12 @@
           if (!ev.startsWith('data: ')) continue;
           const msg = JSON.parse(ev.slice(6));
           if (msg.type === 'chunk') {
+            if (!botDiv) {
+              removeThinking();
+              botDiv = document.createElement('div');
+              botDiv.className = 'msg bot';
+              box.appendChild(botDiv);
+            }
             fullText += msg.text;
             botDiv.innerHTML = (window.marked && window.DOMPurify) ? DOMPurify.sanitize(marked.parse(fullText)) : esc(fullText);
             box.scrollTop = box.scrollHeight;
@@ -1248,6 +1302,12 @@
             finalPayload = msg.payload;
           }
         }
+      }
+      removeThinking();
+      if (!botDiv) {
+        botDiv = document.createElement('div');
+        botDiv.className = 'msg bot';
+        box.appendChild(botDiv);
       }
       const data = finalPayload || { reply: fullText };
       const finalReply = data.reply || fullText || 'Done.';
@@ -1274,7 +1334,64 @@
 
   // ── Staff & Admin Portal JS ──────────────────────────────────────
   async function loadStaffPortal() {
-    await Promise.all([loadStaffInventory(), loadStaffIncoming(), loadStaffOrders()]);
+    await Promise.all([loadStaffInventory(), loadStaffIncoming(), loadStaffOrders(), loadStaffDeskTickets()]);
+  }
+
+  async function loadStaffDeskTickets() {
+    const box = document.getElementById('staffDeskTicketsList');
+    if (!box) return;
+    try {
+      const data = await apiFetch('/staff/desk/tickets');
+      const tickets = data.tickets || [];
+      if (!tickets.length) { box.innerHTML = '<p style="color:var(--muted);">No open support tickets.</p>'; return; }
+      box.innerHTML = tickets.map(t => `
+        <div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div><strong>${esc(t.ticket_id)}</strong> &middot; <span class="badge ${t.priority === 'urgent' ? 'out' : (t.priority === 'high' ? 'stock' : 'fresh')}">${esc(t.priority)}</span> &middot; <span class="badge fresh">${esc(t.status)}</span></div>
+            <span style="font-size:0.78rem;color:var(--muted);">Reason: ${esc(t.reason)}${t.order_id ? ' &bull; Order: ' + esc(t.order_id) : ''}</span>
+          </div>
+          <div style="font-size:0.86rem;margin:6px 0;">${esc(t.summary)}</div>
+          ${t.amount ? `<div style="font-size:0.82rem;color:var(--muted);">Refund Amount: <strong>Rs ${Number(t.amount).toLocaleString()}</strong> (${esc(t.sku || '')})</div>` : ''}
+          ${t.staff_reply ? `<div style="font-size:0.8rem;color:var(--primary);margin-top:4px;">Staff reply: ${esc(t.staff_reply)}</div>` : ''}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <button class="btn secondary sm" onclick="replyDeskTicket('${esc(t.ticket_id)}')">Reply</button>
+            ${t.reason === 'refund_review' ? `<button class="btn sm" onclick="approveDeskTicket('${esc(t.ticket_id)}')">Approve Refund</button><button class="btn danger sm" onclick="rejectDeskTicket('${esc(t.ticket_id)}')">Reject</button>` : ''}
+          </div>
+        </div>`).join('');
+    } catch (err) { box.innerHTML = `<div class="alert error">${esc(err.message)}</div>`; }
+  }
+
+  async function replyDeskTicket(ticketId) {
+    const text = prompt('Enter reply for customer:');
+    if (!text || !text.trim()) return;
+    try {
+      await apiFetch(`/staff/desk/tickets/${encodeURIComponent(ticketId)}/reply`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: text.trim() }),
+      });
+      showToast('Reply sent!');
+      loadStaffDeskTickets();
+    } catch (err) { showToast(err.message); }
+  }
+
+  async function approveDeskTicket(ticketId) {
+    try {
+      const res = await apiFetch(`/staff/desk/tickets/${encodeURIComponent(ticketId)}/approve`, { method: 'POST' });
+      showToast(`Refund ${res.refund_id} (Rs ${res.amount}) approved!`);
+      loadStaffDeskTickets();
+    } catch (err) { showToast(err.message); }
+  }
+
+  async function rejectDeskTicket(ticketId) {
+    const reason = prompt('Reason for rejecting refund:') || 'Declined by staff';
+    try {
+      await apiFetch(`/staff/desk/tickets/${encodeURIComponent(ticketId)}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      showToast('Refund ticket rejected.');
+      loadStaffDeskTickets();
+    } catch (err) { showToast(err.message); }
   }
 
   async function loadStaffInventory() {

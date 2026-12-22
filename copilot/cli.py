@@ -10,9 +10,12 @@ from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
 from copilot.agent import build_agent
-from copilot.config import get_model
+import os
+from copilot.config import get_embeddings, get_model, get_vector_client
+from copilot.knowledge import build_index
 from copilot.logs import log_event, summarize_logs
 from copilot.store import Store
+from copilot.tickets import TicketDesk, approve_refund_ticket, reject_refund_ticket
 from copilot.triage import triage_message
 
 DEFAULT_LOG_PATH = Path("logs/copilot.jsonl")
@@ -169,6 +172,25 @@ def main() -> None:
     triage_parser = subparsers.add_parser("triage", help="Classify one customer message")
     triage_parser.add_argument("message", help="Customer message to triage")
 
+    subparsers.add_parser("rebuild-index", help="Rebuild the Weaviate help center index")
+
+    staff_parser = subparsers.add_parser("staff", help="Staff ticket desk commands")
+    staff_sub = staff_parser.add_subparsers(dest="staff_cmd", required=True)
+    staff_sub.add_parser("tickets", help="List open tickets (urgent first)")
+    p_ticket = staff_sub.add_parser("ticket", help="Show full details of one ticket")
+    p_ticket.add_argument("ticket_id")
+    p_reply = staff_sub.add_parser("reply", help="Reply to a ticket")
+    p_reply.add_argument("ticket_id")
+    p_reply.add_argument("text")
+    p_status = staff_sub.add_parser("status", help="Change a ticket status")
+    p_status.add_argument("ticket_id")
+    p_status.add_argument("status")
+    p_approve = staff_sub.add_parser("approve", help="Approve a refund ticket")
+    p_approve.add_argument("ticket_id")
+    p_reject = staff_sub.add_parser("reject", help="Reject a refund ticket")
+    p_reject.add_argument("ticket_id")
+    p_reject.add_argument("reason")
+
     args = parser.parse_args()
     if args.command == "chat":
         _run_chat(DEFAULT_LOG_PATH)
@@ -181,6 +203,57 @@ def main() -> None:
         model = get_model()
         result = triage_message(args.message, model)
         print(result.model_dump_json(indent=2))
+    elif args.command == "rebuild-index":
+        collection = os.getenv("WEAVIATE_COLLECTION", "QuickBasketHelp").strip() or "QuickBasketHelp"
+        emb = get_embeddings()
+        client = get_vector_client()
+        try:
+            res = build_index(client, emb, collection=collection)
+            print(f"Indexed {res['pages']} pages ({res['chunks']} chunks) into '{collection}'.")
+        finally:
+            client.close()
+    elif args.command == "staff":
+        db_path = os.getenv("DB_PATH", "db/quickbasket.db").strip() or "db/quickbasket.db"
+        desk = TicketDesk(db_path)
+        if args.staff_cmd == "tickets":
+            tickets = desk.open_tickets()
+            if not tickets:
+                print("No open tickets.")
+            for t in tickets:
+                print(f"{t['ticket_id']} [{t['priority'].upper()}] ({t['status']}) {t['customer_id']} - {t['summary']}")
+        elif args.staff_cmd == "ticket":
+            t = desk.get(args.ticket_id)
+            print(json.dumps(t, indent=2) if t else f"Ticket not found: {args.ticket_id}")
+        elif args.staff_cmd == "reply":
+            res = desk.reply(args.ticket_id, args.text)
+            if res.get("ok"):
+                log_event(DEFAULT_LOG_PATH, "ticket_updated", level="INFO", ticket_id=args.ticket_id, status="waiting_on_customer")
+                print(f"Replied to {args.ticket_id} (status: waiting_on_customer).")
+            else:
+                print(f"Error: {res.get('error')}")
+        elif args.staff_cmd == "status":
+            res = desk.set_status(args.ticket_id, args.status)
+            if res.get("ok"):
+                log_event(DEFAULT_LOG_PATH, "ticket_updated", level="INFO", ticket_id=args.ticket_id, status=args.status)
+                print(f"Updated {args.ticket_id} to {args.status}.")
+            else:
+                print(f"Error: {res.get('error')}")
+        elif args.staff_cmd == "approve":
+            store = Store(db_path=db_path)
+            res = approve_refund_ticket(desk, store, args.ticket_id)
+            if res.get("ok"):
+                log_event(DEFAULT_LOG_PATH, "refund_paid", level="INFO", refund_id=res["refund_id"], amount=res["amount"])
+                log_event(DEFAULT_LOG_PATH, "ticket_updated", level="INFO", ticket_id=args.ticket_id, status="resolved")
+                print(f"Approved {args.ticket_id}: {res['refund_id']} (Rs {res['amount']}).")
+            else:
+                print(f"Error: {res.get('error')}")
+        elif args.staff_cmd == "reject":
+            res = reject_refund_ticket(desk, args.ticket_id, args.reason)
+            if res.get("ok"):
+                log_event(DEFAULT_LOG_PATH, "ticket_updated", level="INFO", ticket_id=args.ticket_id, status="resolved")
+                print(f"Rejected {args.ticket_id}.")
+            else:
+                print(f"Error: {res.get('error')}")
 
 
 if __name__ == "__main__":

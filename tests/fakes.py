@@ -3,6 +3,9 @@
 from collections.abc import Sequence
 from typing import Any
 
+import math
+
+from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -366,3 +369,55 @@ class FakeSupabaseDB:
         }
         self.products[sku_norm] = prod
         return dict(prod)
+
+
+class FakeWeaviateClient:
+    """In-memory fake Weaviate client for offline RAG tests."""
+
+    def __init__(self) -> None:
+        self.collections: dict[str, list[dict[str, Any]]] = {}
+        self.closed = False
+
+    def is_ready(self) -> bool:
+        return not self.closed
+
+    def close(self) -> None:
+        self.closed = True
+
+    def upsert_chunks(self, collection: str, records: list[dict[str, Any]]) -> None:
+        """Replace *collection* with *records*."""
+        self.collections[collection] = [dict(r) for r in records]
+
+    def search(self, collection: str, query_vector: list[float], limit: int = 3) -> list[dict[str, Any]]:
+        """Return top *limit* records by cosine similarity."""
+        items = self.collections.get(collection, [])
+        if not items:
+            return []
+
+        q_norm = math.sqrt(sum(x * x for x in query_vector)) or 1.0
+        scored: list[dict[str, Any]] = []
+        for item in items:
+            vec = item["vector"]
+            v_norm = math.sqrt(sum(x * x for x in vec)) or 1.0
+            dot = sum(a * b for a, b in zip(query_vector, vec))
+            score = max(0.0, min(1.0, dot / (q_norm * v_norm)))
+            scored.append(
+                {
+                    "text": item["text"],
+                    "source": item["source"],
+                    "file": item["file"],
+                    "score": round(score, 4),
+                }
+            )
+        scored.sort(key=lambda r: r["score"], reverse=True)
+        return scored[:limit]
+
+
+def fake_embeddings() -> DeterministicFakeEmbedding:
+    """Return a deterministic offline embedding model (64 dimensions)."""
+    return DeterministicFakeEmbedding(size=64)
+
+
+def memory_weaviate() -> FakeWeaviateClient:
+    """Return an in-memory fake Weaviate client for offline tests."""
+    return FakeWeaviateClient()

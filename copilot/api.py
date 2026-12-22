@@ -1,5 +1,6 @@
 """FastAPI backend for QuickBasket Support Copilot using the same guardrails and logs as CLI."""
 
+import difflib
 import json
 import os
 import re
@@ -23,12 +24,14 @@ from copilot.agent import (
     reset_cart_picker,
     set_active_user_id,
 )
-from copilot.config import get_model
+from copilot.config import get_embeddings, get_model, get_vector_client
+from copilot.knowledge import HelpSearch
 from copilot.logs import log_event, summarize_logs
 from copilot.safety import check_input, is_off_topic, mask_pii
 from copilot.staff_agent import build_staff_agent
 from copilot.store import Store
 from copilot.supabase_db import SupabaseDB, SupabaseError
+from copilot.tickets import TicketDesk, approve_refund_ticket, detect_handover, reject_refund_ticket
 from copilot.triage import triage_message
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -184,6 +187,8 @@ def create_app(
     log_path: str | Path = "logs/copilot.jsonl",
     rate_limit: int = 30,
     db: Any | None = None,
+    search: HelpSearch | None = None,
+    desk: TicketDesk | None = None,
 ) -> FastAPI:
     """Create the FastAPI app with isolated state, security headers, rate limit, and full guardrails."""
     api = FastAPI(title="QuickBasket Support Copilot")
@@ -199,6 +204,9 @@ def create_app(
         "model": model,
         "store": store,
         "db": db,
+        "search": search,
+        "desk": desk,
+        "desk_default_mem": store is not None and desk is None,
         "seeded": False,
     }
     pending_approvals: dict[str, dict[str, Any]] = {}
@@ -206,8 +214,18 @@ def create_app(
 
     def _get_store() -> Store:
         if state["store"] is None:
-            state["store"] = Store()
+            db_path = os.getenv("DB_PATH", "db/quickbasket.db").strip() or "db/quickbasket.db"
+            state["store"] = Store(db_path=db_path)
         return state["store"]
+
+    def _get_desk() -> TicketDesk:
+        if state["desk"] is None:
+            if state["desk_default_mem"]:
+                state["desk"] = TicketDesk(":memory:")
+            else:
+                db_path = os.getenv("DB_PATH", "db/quickbasket.db").strip() or "db/quickbasket.db"
+                state["desk"] = TicketDesk(db_path=db_path)
+        return state["desk"]
 
     def _get_db() -> Any | None:
         if state["db"] is None:
@@ -227,13 +245,69 @@ def create_app(
             state["model"] = get_model()
         return state["model"]
 
+    def _get_search() -> Any:
+        if state["search"] is None:
+            collection = os.getenv("WEAVIATE_COLLECTION", "QuickBasketHelp").strip() or "QuickBasketHelp"
+            min_score = float(os.getenv("MIN_SCORE", "0.6").strip() or "0.6")
+            embeddings = get_embeddings()
+
+            class _LazyHelpSearch:
+                def __init__(self) -> None:
+                    self._inner: HelpSearch | None = None
+
+                def search(self, query: str) -> dict[str, Any]:
+                    if self._inner is None:
+                        self._inner = HelpSearch(
+                            client=get_vector_client(),
+                            embeddings=embeddings,
+                            collection=collection,
+                            min_score=min_score,
+                        )
+                    return self._inner.search(query)
+
+            state["search"] = _LazyHelpSearch()
+        return state["search"]
+
+    def _record_admin_refund_ticket(info: dict[str, Any]) -> None:
+        rows = _load_refunds()
+        tid = info.get("ticket_id", "")
+        if any(r.get("ticket_id") == tid for r in rows):
+            return
+        rows.insert(
+            0,
+            {
+                "id": tid or f"RF-{len(rows) + 1:04d}",
+                "ticket_id": tid,
+                "order_id": info.get("order_id", ""),
+                "customer_name": info.get("customer_name", "Customer"),
+                "item_name": info.get("sku", "Item"),
+                "sku": info.get("sku", ""),
+                "qty": 1,
+                "amount": int(info.get("amount", 0)),
+                "reason": info.get("reason", "damaged"),
+                "status": "pending_ceo",
+                "order_date": info.get("order_date", "-"),
+                "delivered_at": info.get("delivered_at", "-"),
+            },
+        )
+        _save_refunds(rows)
+
     def _get_agent() -> Any:
         if state["agent"] is None:
+            active_search = state["search"]
+            if active_search is None:
+                try:
+                    active_search = _get_search()
+                except Exception:
+                    active_search = None
             state["agent"] = build_agent(
                 model=_get_model(),
                 store=_get_store(),
                 log_path=log_file,
                 db=_get_db(),
+                search=active_search,
+                desk=_get_desk(),
+                on_refund_ticket=_record_admin_refund_ticket,
             )
         return state["agent"]
 
@@ -544,8 +618,24 @@ def create_app(
                         elif prod["name"] not in not_found:
                             not_found.append(f"{prod['name']} (out of stock)")
 
+                all_prods_cache: list[dict[str, Any]] | None = None
+
+                def _fuzzy_match(term: str) -> list[dict[str, Any]]:
+                    nonlocal all_prods_cache
+                    if all_prods_cache is None:
+                        all_prods_cache = active_db.list_products()
+                    word_map: dict[str, list[dict[str, Any]]] = {}
+                    for p in all_prods_cache:
+                        for w in re.findall(r"[a-z0-9]+", str(p.get("name", "")).lower()):
+                            if len(w) >= 3:
+                                word_map.setdefault(w, []).append(p)
+                    close = difflib.get_close_matches(term.lower(), list(word_map.keys()), n=1, cutoff=0.6)
+                    return word_map[close[0]] if close else []
+
                 for part in parts:
                     matches = active_db.list_products(query=part)
+                    if not matches and " " not in part:
+                        matches = _fuzzy_match(part)
                     if matches:
                         for m in matches[:3]:
                             _add_match(m)
@@ -567,6 +657,8 @@ def create_app(
                                     matched_any = True
                             if not found_here:
                                 m1 = active_db.list_products(query=words[i])
+                                if not m1 and len(words[i]) >= 3:
+                                    m1 = _fuzzy_match(words[i])
                                 if m1:
                                     for m in m1[:2]:
                                         _add_match(m)
@@ -590,7 +682,7 @@ def create_app(
                     "order_placed": False,
                 }
 
-        if re.search(r"\b(?:track\s+my\s+orders?|show\s+my\s+orders?|mere\s+orders?)\b|(?<!make\s)(?<!place\s)(?<!create\s)\bmy\s+orders?\b", low):
+        if not re.search(r"\bqb[-\s]?[a-z0-9]{4,8}\b", low) and re.search(r"\b(?:track\s+my\s+orders?|show\s+my\s+orders?|mere\s+orders?)\b|(?<!make\s)(?<!place\s)(?<!create\s)\bmy\s+orders?\b", low):
             orders = active_db.list_user_orders(uid)
             if not orders:
                 reply = "You have not placed any orders yet."
@@ -600,11 +692,28 @@ def create_app(
             return {"reply": reply, "tool_steps": ["using my_orders"], "cart_picker": [], "cart_updated": False, "order_placed": False}
         return None
 
+    def _maybe_handover(message: str, user: dict[str, Any] | None) -> dict[str, Any] | None:
+        reason = detect_handover(message)
+        if reason is None:
+            return None
+        cid = user["id"] if user else "storefront"
+        res = _get_desk().create(
+            customer_id=cid,
+            reason=reason,
+            summary=message[:200],
+            chat_summary=message[:500],
+        )
+        if res.get("ok"):
+            log_event(log_file, "escalated", level="INFO", reason=reason, ticket_id=res["ticket_id"])
+            return {"ticket_id": res["ticket_id"], "status": res["status"]}
+        return None
+
     @api.post("/chat")
     def chat(req: ChatRequest, request: Request) -> dict[str, Any]:
         _check_rate_limit(request)
         thread_id = req.thread_id or uuid.uuid4().hex[:8]
         user = _optional_user(request)
+        _maybe_handover(req.message, user)
         fast = _try_fast_user_action(req.message, user, _get_db())
         if fast is not None:
             return {"thread_id": thread_id, "pending_approval": None, **fast}
@@ -703,6 +812,7 @@ def create_app(
             return StreamingResponse(_fast_gen(), media_type="text/event-stream", headers=stream_headers)
 
         def _stream_gen() -> Any:
+            _maybe_handover(req.message, user)
             agent = _get_agent()
             cfg = {"configurable": {"thread_id": thread_id}}
             tok = set_active_user_id(user["id"] if user else None)
@@ -825,7 +935,11 @@ def create_app(
 
     @api.get("/tickets")
     def list_tickets_endpoint() -> dict[str, list[dict[str, Any]]]:
-        return {"tickets": _get_store().list_tickets()}
+        desk_tickets = _get_desk().open_tickets()
+        store_tickets = _get_store().list_tickets()
+        seen = {t["ticket_id"] for t in desk_tickets}
+        merged = list(desk_tickets) + [t for t in store_tickets if t["ticket_id"] not in seen]
+        return {"tickets": merged}
 
     @api.post("/tickets")
     def create_ticket_endpoint(req: TicketCreateRequest) -> dict[str, Any]:
@@ -837,6 +951,47 @@ def create_app(
         )
         if not res.get("ok"):
             raise HTTPException(status_code=400, detail=res.get("error", "Invalid ticket."))
+        _get_desk().create(
+            customer_id="storefront",
+            reason="not_found",
+            summary=req.summary,
+            category=req.category,
+            priority=req.priority,
+            order_id=req.order_id,
+        )
+        return res
+
+    @api.get("/staff/desk/tickets")
+    def staff_desk_list_tickets(request: Request) -> dict[str, Any]:
+        _require_staff(request)
+        return {"tickets": _get_desk().open_tickets()}
+
+    @api.post("/staff/desk/tickets/{ticket_id}/approve")
+    def staff_desk_approve_ticket(ticket_id: str, request: Request) -> dict[str, Any]:
+        _require_staff(request)
+        res = approve_refund_ticket(_get_desk(), _get_store(), ticket_id)
+        if not res.get("ok"):
+            raise HTTPException(status_code=400, detail=res.get("error", "Could not approve."))
+        log_event(log_file, "refund_paid", level="INFO", refund_id=res["refund_id"], amount=res["amount"])
+        return res
+
+    class StaffDeskTextRequest(BaseModel):
+        reason: str = ""
+
+    @api.post("/staff/desk/tickets/{ticket_id}/reject")
+    def staff_desk_reject_ticket(ticket_id: str, req: StaffDeskTextRequest, request: Request) -> dict[str, Any]:
+        _require_staff(request)
+        res = reject_refund_ticket(_get_desk(), ticket_id, req.reason or "Declined by staff")
+        if not res.get("ok"):
+            raise HTTPException(status_code=400, detail=res.get("error", "Could not reject."))
+        return res
+
+    @api.post("/staff/desk/tickets/{ticket_id}/reply")
+    def staff_desk_reply_ticket(ticket_id: str, req: StaffDeskTextRequest, request: Request) -> dict[str, Any]:
+        _require_staff(request)
+        res = _get_desk().reply(ticket_id, req.reason)
+        if not res.get("ok"):
+            raise HTTPException(status_code=400, detail=res.get("error", "Could not reply."))
         return res
 
     @api.get("/logs")
@@ -880,6 +1035,16 @@ def create_app(
             raise HTTPException(status_code=503, detail="Supabase is not configured.")
         try:
             return active_db.login(req.email, req.password)
+        except SupabaseError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    @api.post("/auth/refresh")
+    def auth_refresh(req: dict[str, str]) -> dict[str, Any]:
+        active_db = _get_db()
+        if active_db is None:
+            raise HTTPException(status_code=503, detail="Supabase is not configured.")
+        try:
+            return active_db.refresh_session(req.get("refresh_token", ""))
         except SupabaseError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
@@ -1244,6 +1409,12 @@ def create_app(
             raise HTTPException(status_code=404, detail="Refund request not found.")
         target["status"] = "approved" if req.decision == "approve" else "rejected"
         _save_refunds(rows)
+        if target.get("ticket_id"):
+            if req.decision == "approve":
+                _get_desk().reply(target["ticket_id"], f"Refund approved by Admin (Rs {target.get('amount', 0)}).")
+                _get_desk().set_status(target["ticket_id"], "resolved")
+            else:
+                reject_refund_ticket(_get_desk(), target["ticket_id"], "Declined by Admin")
         log_event(log_file, "ceo_refund_decision", level="INFO", refund_id=refund_id, decision=req.decision)
         return {"ok": True, "refund": target}
 

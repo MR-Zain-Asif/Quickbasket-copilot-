@@ -16,7 +16,7 @@ def _sanitize_value(value: Any) -> Any:
     """Recursively mask PII and strip known API key values from strings, dicts, and lists."""
     if isinstance(value, str):
         cleaned = mask_pii(value)
-        for env_key in ("GOOGLE_API_KEY", "GROQ_API_KEY"):
+        for env_key in ("GOOGLE_API_KEY", "GROQ_API_KEY", "VOYAGE_API_KEY", "WEAVIATE_API_KEY"):
             secret = os.getenv(env_key, "").strip()
             if secret:
                 cleaned = cleaned.replace(secret, "[REDACTED]")

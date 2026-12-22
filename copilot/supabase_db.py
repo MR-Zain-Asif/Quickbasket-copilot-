@@ -43,7 +43,7 @@ class SupabaseDB:
         url: str | None = None,
         publishable_key: str | None = None,
         secret_key: str | None = None,
-        timeout: float = 15.0,
+        timeout: float = 10.0,
     ) -> None:
         load_dotenv()
         self.url = (url or os.getenv("SUPABASE_URL", "")).strip().rstrip("/")
@@ -101,16 +101,31 @@ class SupabaseDB:
         json_body: Any = None,
         params: dict[str, str] | None = None,
     ) -> Any:
-        try:
-            resp = self._client.request(
-                method,
-                f"{self.url}{path}",
-                headers=headers,
-                json=json_body,
-                params=params,
-            )
-        except httpx.HTTPError as exc:
-            raise SupabaseError(f"Network error contacting Supabase: {exc}", status_code=502) from exc
+        resp = None
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                resp = self._client.request(
+                    method,
+                    f"{self.url}{path}",
+                    headers=headers,
+                    json=json_body,
+                    params=params,
+                )
+                break
+            except httpx.HTTPError as exc:
+                last_exc = exc
+                try:
+                    self._client.close()
+                except Exception:
+                    pass
+                self._client = httpx.Client(timeout=self.timeout)
+                if attempt == 1:
+                    raise SupabaseError(
+                        "Slow internet connection or temporary network issue. Please try again in a moment.",
+                        status_code=502,
+                    ) from last_exc
+        assert resp is not None
 
         if resp.status_code >= 400:
             detail = resp.text
@@ -195,12 +210,31 @@ class SupabaseDB:
             role = "admin" if is_admin else (profile.get("role") or "customer")
         return {
             "access_token": data.get("access_token"),
+            "refresh_token": data.get("refresh_token"),
             "user": {
                 "id": user_id,
                 "email": user.get("email", email),
                 "full_name": full_name,
                 "role": role,
             },
+        }
+
+    def refresh_session(self, refresh_token: str) -> dict[str, Any]:
+        """Exchange a Supabase refresh token for a fresh access_token + refresh_token."""
+        if not refresh_token:
+            raise SupabaseError("Missing refresh token.", status_code=401)
+        data = self._request(
+            "POST",
+            "/auth/v1/token?grant_type=refresh_token",
+            headers=self._auth_headers(),
+            json_body={"refresh_token": refresh_token},
+        )
+        access_token = data.get("access_token")
+        if not access_token:
+            raise SupabaseError("Session expired. Please sign in again.", status_code=401)
+        return {
+            "access_token": access_token,
+            "refresh_token": data.get("refresh_token") or refresh_token,
         }
 
     def get_user(self, access_token: str) -> dict[str, Any]:
@@ -210,11 +244,18 @@ class SupabaseDB:
         cached = self._user_cache.get(access_token)
         if cached and now - cached[0] < 5.0:
             return cached[1]
-        data = self._request(
-            "GET",
-            "/auth/v1/user",
-            headers=self._auth_headers(access_token),
-        )
+        try:
+            data = self._request(
+                "GET",
+                "/auth/v1/user",
+                headers=self._auth_headers(access_token),
+            )
+        except SupabaseError as exc:
+            msg_low = exc.message.lower()
+            if "expired" in msg_low or "invalid jwt" in msg_low or exc.status_code == 401:
+                self._user_cache.pop(access_token, None)
+                raise SupabaseError("Session expired. Please sign in again.", status_code=401) from exc
+            raise
         user_id = data.get("id")
         if not user_id:
             raise SupabaseError("Invalid user session.", status_code=401)
@@ -631,6 +672,35 @@ class SupabaseDB:
         return order
 
     # ── Staff & Admin Operations ─────────────────────────────────────
+
+    def get_order_by_id(self, order_id: str) -> dict[str, Any] | None:
+        """Fetch a single order by ID without scanning all orders."""
+        oid = order_id.strip().upper()
+        if not oid.startswith("QB-") and oid.startswith("QB"):
+            oid = "QB-" + oid[2:]
+        for attempt in range(2):
+            try:
+                orders = self._request(
+                    "GET",
+                    "/rest/v1/orders",
+                    headers=self._service_headers(),
+                    params={"id": f"eq.{oid}", "select": "*"},
+                ) or []
+                if not orders:
+                    return None
+                order = orders[0]
+                order["order_id"] = order["id"]
+                order["items"] = self._request(
+                    "GET",
+                    "/rest/v1/order_items",
+                    headers=self._service_headers(),
+                    params={"order_id": f"eq.{oid}", "select": "*"},
+                ) or []
+                return order
+            except SupabaseError:
+                if attempt == 1:
+                    raise
+        return None
 
     def list_all_orders(self) -> list[dict[str, Any]]:
         orders = self._request(
