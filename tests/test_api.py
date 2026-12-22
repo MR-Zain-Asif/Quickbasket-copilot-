@@ -77,7 +77,7 @@ def test_API3_chat_and_approve_refund_flow(tmp_path: Path) -> None:
 def test_API4_logs_endpoint_returns_summary(tmp_path: Path) -> None:
     fake = FakeChatModel(responses=["Hello! How can I help?"])
     store = Store(data_dir=DATA_DIR, today="2026-12-21")
-    client = TestClient(create_app(model=fake, store=store, log_path=tmp_path / "copilot.jsonl"))
+    client, _ = _review_client(tmp_path, fake, store, "staff")
 
     client.post("/chat", json={"message": "Hi", "thread_id": "api-t2"})
     logs_res = client.get("/logs")
@@ -158,7 +158,7 @@ def test_SEC3_security_headers_and_rate_limit(tmp_path: Path) -> None:
 def test_FEAT1_to_FEAT5_new_portal_endpoints(tmp_path: Path) -> None:
     fake = FakeChatModel(responses=["Hello!"])
     store = Store(data_dir=DATA_DIR, today="2026-12-21")
-    client = TestClient(create_app(model=fake, store=store, log_path=tmp_path / "copilot.jsonl"))
+    client, _ = _review_client(tmp_path, fake, store, "staff")
 
     # FEAT-1: Order Lookup
     ord_ok = client.get("/orders/qb1001")

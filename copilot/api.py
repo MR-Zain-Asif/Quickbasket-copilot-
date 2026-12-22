@@ -854,7 +854,8 @@ def create_app(
         return _get_store().check_refund(req.order_id, req.sku, req.reason)
 
     @api.get("/tickets")
-    def list_tickets_endpoint() -> dict[str, list[dict[str, Any]]]:
+    def list_tickets_endpoint(request: Request) -> dict[str, list[dict[str, Any]]]:
+        _require_staff(request)
         desk_tickets = _get_desk().open_tickets()
         store_tickets = _get_store().list_tickets()
         seen = {t["ticket_id"] for t in desk_tickets}
@@ -915,7 +916,8 @@ def create_app(
         return res
 
     @api.get("/logs")
-    def logs(last: int = 20) -> dict[str, Any]:
+    def logs(request: Request, last: int = 20) -> dict[str, Any]:
+        _require_staff(request)
         summary = summarize_logs(log_file)
         recent: list[dict[str, Any]] = []
         if log_file.exists():
@@ -928,7 +930,8 @@ def create_app(
         return {"summary": summary, "recent": recent}
 
     @api.get("/logs/export", response_class=PlainTextResponse)
-    def export_logs_endpoint() -> PlainTextResponse:
+    def export_logs_endpoint(request: Request) -> PlainTextResponse:
+        _require_staff(request)
         content = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
         return PlainTextResponse(
             content=content,

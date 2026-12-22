@@ -120,7 +120,7 @@ class SupabaseDB:
                 except Exception:
                     pass
                 self._client = httpx.Client(timeout=self.timeout)
-                if attempt == 1:
+                if attempt == 1 or method.upper() not in {"GET", "HEAD"}:
                     raise SupabaseError(
                         "Slow internet connection or temporary network issue. Please try again in a moment.",
                         status_code=502,
@@ -561,75 +561,13 @@ class SupabaseDB:
         if pm not in {"cod", "card"}:
             raise SupabaseError("Payment method must be 'cod' or 'card'.", status_code=400)
 
-        cart = self.get_cart(user_id)
-        if not cart["items"]:
-            raise SupabaseError("Your cart is empty.", status_code=400)
-
-        # Verify stock for every item before any writes
-        for item in cart["items"]:
-            prod = self.get_product(item["sku"])
-            if not prod or int(prod["stock"]) < int(item["qty"]):
-                avail = int(prod["stock"]) if prod else 0
-                raise SupabaseError(
-                    f"Insufficient stock for {item['name']} (requested {item['qty']}, available {avail}).",
-                    status_code=400,
-                )
-
-        # Decrement product stock
-        for item in cart["items"]:
-            prod = self.get_product(item["sku"])
-            new_stock = max(0, int(prod["stock"]) - int(item["qty"]))
-            self._request(
-                "PATCH",
-                "/rest/v1/products",
-                headers=self._service_headers(),
-                params={"sku": f"eq.{item['sku']}"},
-                json_body={"stock": new_stock},
-            )
-
-        order_id = f"QB-{uuid.uuid4().hex[:6].upper()}"
-        now = _now_iso()
-        order_row = {
-            "id": order_id,
-            "user_id": user_id,
-            "status": "placed",
-            "subtotal": cart["subtotal"],
-            "delivery_fee": cart["delivery_fee"],
-            "total": cart["total"],
-            "ship_name": ship_name.strip(),
-            "ship_phone": ship_phone.strip(),
-            "ship_address": ship_address.strip(),
-            "payment_method": pm,
-            "created_at": now,
-            "delivered_at": None,
-        }
-        self._request(
-            "POST",
-            "/rest/v1/orders",
-            headers=self._service_headers(prefer="return=representation"),
-            json_body=order_row,
+        order = self._request(
+            "POST", "/rest/v1/rpc/qb_checkout", headers=self._service_headers(),
+            json_body={"buyer": user_id, "recipient": ship_name.strip(), "phone": ship_phone.strip(),
+                       "address": ship_address.strip(), "payment": pm, "fee": DELIVERY_FEE},
         )
-
-        order_items_rows = [
-            {
-                "order_id": order_id,
-                "sku": item["sku"],
-                "name": item["name"],
-                "unit_price": item["unit_price"],
-                "qty": item["qty"],
-            }
-            for item in cart["items"]
-        ]
-        self._request(
-            "POST",
-            "/rest/v1/order_items",
-            headers=self._service_headers(),
-            json_body=order_items_rows,
-        )
-
-        self.clear_cart(user_id)
         self._products_cache = None
-        return {**order_row, "order_id": order_id, "items": order_items_rows}
+        return {**order, "order_id": order["id"]}
 
     def list_user_orders(self, user_id: str) -> list[dict[str, Any]]:
         orders = self._request(
@@ -726,6 +664,10 @@ class SupabaseDB:
         oid = order_id.strip().upper()
         if not oid.startswith("QB-") and oid.startswith("QB"):
             oid = "QB-" + oid[2:]
+        allowed_previous = {"packed": "eq.placed", "out_for_delivery": "eq.packed",
+                            "delivered": "eq.out_for_delivery", "cancelled": "in.(placed,packed,out_for_delivery)"}
+        if norm not in allowed_previous:
+            raise SupabaseError("Order cannot return to placed.", status_code=409)
         patch: dict[str, Any] = {"status": norm}
         if norm == "delivered":
             patch["delivered_at"] = _now_iso()
@@ -733,11 +675,11 @@ class SupabaseDB:
             "PATCH",
             "/rest/v1/orders",
             headers=self._service_headers(prefer="return=representation"),
-            params={"id": f"eq.{oid}"},
+            params={"id": f"eq.{oid}", "status": allowed_previous[norm]},
             json_body=patch,
         )
         if not rows:
-            raise SupabaseError("Order not found.", status_code=404)
+            raise SupabaseError("Order unavailable or status has changed.", status_code=409)
         updated = rows[0]
         updated["order_id"] = updated["id"]
         return updated

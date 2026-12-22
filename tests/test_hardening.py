@@ -70,3 +70,36 @@ def test_REF1_delivery_dates(day: str, eligible: bool) -> None:
     result = Store().check_live_refund(order, "F-102", "expired", {"category": "fresh"}, date(2026, 12, 21))
     assert result["eligible"] is eligible
     assert result["amount"] == (520 if eligible else 0)
+
+
+@pytest.mark.parametrize("path", ["/logs", "/logs/export", "/tickets"])
+def test_ISO1_staff_data_requires_role(tmp_path: Path, path: str) -> None:
+    client, db = _client(tmp_path, FakeChatModel(responses=[]))
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=_headers(db, "customer")).status_code == 403
+
+
+def test_ORD1_delivery_requires_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = SupabaseDB(url="https://example.test", secret_key="offline", publishable_key="offline")
+
+    def record(method: str, path: str, **kwargs: Any) -> list[dict[str, Any]]:
+        assert kwargs["params"]["status"] == "eq.out_for_delivery"
+        return []
+
+    monkeypatch.setattr(db, "_request", record)
+    with pytest.raises(SupabaseError) as error:
+        db.update_order_status("QB-TEST", "delivered")
+    assert error.value.status_code == 409
+
+
+def test_DB1_checkout_uses_one_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = SupabaseDB(url="https://example.test", secret_key="offline", publishable_key="offline")
+    calls = []
+
+    def record(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        calls.append((method, path))
+        return {"id": "QB-TEST", "items": []}
+
+    monkeypatch.setattr(db, "_request", record)
+    assert db.checkout("u", "Sample", "03000000000", "Karachi", "cod")["order_id"] == "QB-TEST"
+    assert calls == [("POST", "/rest/v1/rpc/qb_checkout")]
