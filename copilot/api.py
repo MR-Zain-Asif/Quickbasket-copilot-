@@ -279,6 +279,7 @@ def create_app(
             {
                 "id": tid or f"RF-{len(rows) + 1:04d}",
                 "ticket_id": tid,
+                "user_id": info.get("user_id"),
                 "order_id": info.get("order_id", ""),
                 "customer_name": info.get("customer_name", "Customer"),
                 "item_name": info.get("sku", "Item"),
@@ -416,53 +417,7 @@ def create_app(
         refund_file.write_text(json.dumps(rows, indent=2), encoding="utf-8")
 
     def _check_supabase_order_refund(sb_order: dict[str, Any], sku: str, reason: str) -> dict[str, Any]:
-        from datetime import date, datetime, timezone
-        from copilot.store import _normalize_reason
-
-        if str(sb_order.get("status", "")).lower() != "delivered":
-            return {"eligible": False, "amount": 0, "message": "Only delivered orders can get a refund."}
-        norm_reason = _normalize_reason(reason)
-        valid_reasons = {"damaged", "wrong_item", "missing", "expired", "not_working", "changed_mind"}
-        if norm_reason not in valid_reasons:
-            return {"eligible": False, "amount": 0, "message": f"Invalid refund reason '{reason}'."}
-
-        line = next(
-            (it for it in sb_order.get("items", []) if str(it.get("sku", "")).upper() == sku.strip().upper()),
-            None,
-        )
-        if not line:
-            return {"eligible": False, "amount": 0, "message": f"Item {sku} not found in order {sb_order.get('id')}."}
-
-        prod = _get_db().get_product(sku)
-        cat = str((prod or {}).get("category", "grocery")).lower()
-        is_fresh = bool((prod or {}).get("is_fresh", False)) or cat == "fresh"
-
-        if is_fresh and norm_reason in {"changed_mind", "not_working"}:
-            return {"eligible": False, "amount": 0, "message": "Fresh items cannot be refunded for changed mind or not working."}
-        if cat == "electronics" and norm_reason == "changed_mind":
-            return {"eligible": False, "amount": 0, "message": "Electronics cannot be refunded for changed mind."}
-
-        deliv_raw = str(sb_order.get("delivered_at") or sb_order.get("created_at") or "")
-        days_since = 0
-        if deliv_raw:
-            try:
-                deliv_date = date.fromisoformat(deliv_raw[:10])
-                today_date = datetime.now(timezone.utc).date()
-                days_since = max(0, (today_date - deliv_date).days)
-            except ValueError:
-                days_since = 0
-        max_days = 1 if is_fresh else 7
-        if days_since > max_days:
-            return {"eligible": False, "amount": 0, "message": f"Refund window expired ({days_since} days since delivery; max {max_days} days)."}
-
-        amount = int(line.get("unit_price", 0)) * int(line.get("qty", 1))
-        return {
-            "eligible": True,
-            "amount": amount,
-            "message": f"Eligible for Rs {amount} refund ({line.get('name', sku)}).",
-            "item_name": line.get("name", sku),
-            "qty": int(line.get("qty", 1)),
-        }
+        return _get_store().check_live_refund(sb_order, sku, reason, _get_db().get_product(sku) or {})
 
     def _check_rate_limit(request: Request) -> None:
         if rate_limit <= 0:
@@ -1141,12 +1096,18 @@ def create_app(
         if not chk.get("eligible"):
             return {"ok": False, **chk}
 
-        ticket = _get_store().create_ticket(
-            summary=f"Refund request: {req.order_id} / {resolved_sku} ({req.reason}) - Rs {chk['amount']}",
-            category="refund",
-            priority="normal",
-            order_id=req.order_id,
+        oid = order_meta.get("order_id") or order_meta["id"]
+        resolved_sku = resolved_sku.strip().upper()
+        refunds = _load_refunds()
+        if any(r["order_id"] == oid and r["sku"] == resolved_sku and r["status"] != "rejected" for r in refunds):
+            raise HTTPException(status_code=409, detail="Refund already requested.")
+        ticket = _get_desk().create(
+            customer_id=user["id"], reason="refund_review", order_id=oid,
+            summary=f"Refund request for {oid} / {resolved_sku}", category="refund",
+            refund={"sku": resolved_sku, "amount": chk["amount"], "refund_reason": req.reason},
         )
+        if not ticket.get("ok"):
+            raise HTTPException(status_code=409, detail="Could not create refund ticket.")
         # Save detailed refund request for CEO Admin Panel review
         item_name = chk.get("item_name") or req.product_name or resolved_sku
         qty = chk.get("qty", 1)
@@ -1155,7 +1116,6 @@ def create_app(
                 item_name = line.get("name", item_name)
                 qty = line.get("qty", qty)
                 break
-        refunds = _load_refunds()
         ref_entry = {
             "id": f"REF-{uuid.uuid4().hex[:6].upper()}",
             "ticket_id": ticket.get("ticket_id"),
@@ -1320,11 +1280,30 @@ def create_app(
 
     @api.post("/admin/refunds/{refund_id}/decide")
     def admin_decide_refund(refund_id: str, req: RefundDecisionRequest, request: Request) -> dict[str, Any]:
-        _require_admin(request)
+        reviewer = _require_admin(request)
         rows = _load_refunds()
         target = next((r for r in rows if r["id"] == refund_id), None)
         if not target:
             raise HTTPException(status_code=404, detail="Refund request not found.")
+        if target["status"] != "pending_ceo":
+            raise HTTPException(status_code=409, detail="Refund already decided.")
+        if req.decision == "approve":
+            oid, sku, reason = target["order_id"], target["sku"], target["reason"]
+            store = _get_store()
+            if store.get_order(oid):
+                check = store.check_refund(oid, sku, reason)
+                if not check["eligible"] or check["amount"] != target["amount"]:
+                    raise HTTPException(status_code=409, detail="Refund eligibility changed.")
+                issued = store.issue_refund(oid, sku, reason)
+            else:
+                order = _get_db().get_user_order(target["user_id"], oid) if target.get("user_id") else None
+                if not order:
+                    raise HTTPException(status_code=409, detail="Order unavailable.")
+                issued = store.issue_live_refund(order, sku, reason, _get_db().get_product(sku) or {}, target["amount"])
+            if not issued["ok"]:
+                raise HTTPException(status_code=409, detail=issued["error"])
+            target["payment_id"] = issued["refund_id"]
+        target["reviewer_id"] = reviewer["id"]
         target["status"] = "approved" if req.decision == "approve" else "rejected"
         _save_refunds(rows)
         if target.get("ticket_id"):
@@ -1333,7 +1312,7 @@ def create_app(
                 _get_desk().set_status(target["ticket_id"], "resolved")
             else:
                 reject_refund_ticket(_get_desk(), target["ticket_id"], "Declined by Admin")
-        log_event(log_file, "ceo_refund_decision", level="INFO", refund_id=refund_id, decision=req.decision)
+        log_event(log_file, "ceo_refund_decision", level="INFO", refund_id=refund_id, decision=req.decision, staff_id=reviewer["id"])
         return {"ok": True, "refund": target}
 
     @api.get("/admin/stats")

@@ -3,7 +3,8 @@
 import json
 import re
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
+from threading import Lock
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +90,7 @@ class Store:
         }
         today_str = today if today is not None else store_today()
         self._today: date = date.fromisoformat(today_str)
+        self._refund_lock = Lock()
         self._refunds: list[dict[str, Any]] = []
         self._tickets: list[dict[str, Any]] = []
         self._db_path: str | None = str(db_path) if db_path is not None else None
@@ -239,6 +241,21 @@ class Store:
             return {"eligible": False, "amount": 0, "message": "Order not found."}
 
         order = self._orders[norm_id]
+        product = self._products.get(sku.strip().upper(), {})
+        return self._evaluate(order, norm_id, sku, reason, product, self._today)
+
+    def check_live_refund(
+        self, order: dict[str, Any], sku: str, reason: str, product: dict[str, Any],
+        today: date | None = None,
+    ) -> dict[str, Any]:
+        """Apply the same rules to a verified live order using its invoiced price."""
+        oid = str(order.get("id") or order.get("order_id") or "").upper()
+        return self._evaluate(order, oid, sku, reason, product, today or datetime.now(timezone.utc).date())
+
+    def _evaluate(
+        self, order: dict[str, Any], norm_id: str, sku: str, reason: str,
+        product: dict[str, Any], today: date,
+    ) -> dict[str, Any]:
         if order["status"] != "delivered":
             return {
                 "eligible": False,
@@ -258,8 +275,7 @@ class Store:
         if norm_reason not in _REFUND_MATRIX:
             return {"eligible": False, "amount": 0, "message": f"Invalid refund reason: {reason}."}
 
-        product = self._products.get(sku_upper, {})
-        category = product.get("category", "")
+        category = "fresh" if product.get("is_fresh") else str(product.get("category", "")).lower()
         if category not in _REFUND_MATRIX[norm_reason]:
             return {
                 "eligible": False,
@@ -267,11 +283,17 @@ class Store:
                 "message": f"Reason '{norm_reason}' is not allowed for category '{category}'.",
             }
 
-        delivered_on_str = order.get("delivered_on")
+        delivered_on_str = order.get("delivered_on") or order.get("delivered_at")
         if not delivered_on_str:
             return {"eligible": False, "amount": 0, "message": "Order has no delivery date."}
 
-        days_since = (self._today - date.fromisoformat(delivered_on_str)).days
+        try:
+            delivered = datetime.fromisoformat(str(delivered_on_str))
+        except ValueError:
+            return {"eligible": False, "amount": 0, "message": "Invalid delivery date."}
+        if delivered.tzinfo:
+            delivered = delivered.astimezone(timezone.utc)
+        days_since = (today - delivered.date()).days
         max_days = 1 if category == "fresh" else 7
         if days_since > max_days or days_since < 0:
             return {
@@ -291,7 +313,11 @@ class Store:
                 "message": f"Item {matched_line['sku']} in order {norm_id} has already been refunded.",
             }
 
-        amount = int(matched_line["qty"]) * int(matched_line["price"])
+        qty = int(matched_line["qty"])
+        price = int(matched_line.get("unit_price", matched_line.get("price", 0)))
+        if qty <= 0 or price <= 0:
+            return {"eligible": False, "amount": 0, "message": "Invalid order amount."}
+        amount = qty * price
         return {
             "eligible": True,
             "amount": amount,
@@ -306,32 +332,45 @@ class Store:
 
         norm_id = normalize_order_id(order_id)
         assert norm_id is not None
-        order = self._orders[norm_id]
-        sku_upper = sku.strip().upper()
-        matched_line = next(line for line in order["items"] if line["sku"].upper() == sku_upper)
+        return self._record_refund(norm_id, sku, reason, check["amount"])
 
-        refund_id = f"RF-{len(self._refunds) + 1:04d}"
-        amount = int(check["amount"])
-        record = {
-            "refund_id": refund_id,
-            "order_id": norm_id,
-            "sku": matched_line["sku"],
-            "reason": _normalize_reason(reason),
-            "amount": amount,
-        }
-        self._refunds.append(record)
-        if self._db_path is not None:
-            conn = self._get_conn()
-            try:
-                conn.execute(
-                    "INSERT INTO store_refunds (refund_id, order_id, sku, reason, amount) VALUES (?, ?, ?, ?, ?)",
-                    (record["refund_id"], record["order_id"], record["sku"], record["reason"], record["amount"]),
-                )
-                conn.commit()
-            finally:
-                if self._db_path != ":memory:":
-                    conn.close()
-        return {"ok": True, "refund_id": refund_id, "amount": amount}
+    def issue_live_refund(
+        self, order: dict[str, Any], sku: str, reason: str, product: dict[str, Any], expected: int,
+    ) -> dict[str, Any]:
+        check = self.check_live_refund(order, sku, reason, product)
+        if not check["eligible"] or check["amount"] != expected:
+            return {"ok": False, "error": "Refund eligibility or amount changed."}
+        return self._record_refund(order["id"].upper(), sku, reason, expected)
+
+    def _record_refund(self, oid: str, sku: str, reason: str, amount: int) -> dict[str, Any]:
+        sku = sku.strip().upper()
+        reason = _normalize_reason(reason)
+        duplicate = {"ok": False, "error": "Item has already been refunded."}
+        with self._refund_lock:
+            number = len(self._refunds) + 1
+            if any(r["order_id"] == oid and r["sku"] == sku for r in self._refunds):
+                return duplicate
+            if self._db_path is not None:
+                conn = self._get_conn()
+                try:
+                    with conn:
+                        conn.execute("BEGIN IMMEDIATE")
+                        if conn.execute("SELECT 1 FROM store_refunds WHERE order_id=? AND sku=?", (oid, sku)).fetchone():
+                            return duplicate
+                        number = conn.execute(
+                            "SELECT COALESCE(MAX(CAST(substr(refund_id,4) AS INTEGER)),0)+1 FROM store_refunds"
+                        ).fetchone()[0]
+                        conn.execute(
+                            "INSERT INTO store_refunds (refund_id, order_id, sku, reason, amount) VALUES (?, ?, ?, ?, ?)",
+                            (f"RF-{number:04d}", oid, sku, reason, amount),
+                        )
+                finally:
+                    if self._db_path != ":memory:":
+                        conn.close()
+            refund_id = f"RF-{number:04d}"
+            self._refunds.append({"refund_id": refund_id, "order_id": oid, "sku": sku,
+                                  "reason": reason, "amount": amount})
+            return {"ok": True, "refund_id": refund_id, "amount": amount}
 
     def create_ticket(
         self,

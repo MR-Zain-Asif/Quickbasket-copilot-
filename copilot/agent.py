@@ -184,15 +184,8 @@ def _make_tools(
         sb_order = _find_supabase_order(order_id)
         if sb_order is None:
             return store.check_refund(order_id, sku, reason)
-        if str(sb_order.get("status", "")).lower() != "delivered":
-            return {"eligible": False, "amount": 0, "message": "Only delivered orders can be refunded."}
         sku_up = sku.strip().upper()
-        matched = next((it for it in sb_order.get("items", []) if str(it.get("sku", "")).upper() == sku_up), None)
-        if matched is None:
-            return {"eligible": False, "amount": 0, "message": f"Item {sku} is not in order {sb_order.get('id', order_id)}."}
-        oid = str(sb_order.get("id", order_id)).upper()
-        if any(r["order_id"].upper() == oid and r["sku"].upper() == sku_up for r in store.list_refunds()):
-            return {"eligible": False, "amount": 0, "message": "This item has already been refunded."}
+        oid = str(sb_order["id"]).upper()
         if desk is not None:
             conn = desk._conn()
             try:
@@ -208,17 +201,7 @@ def _make_tools(
                     }
             finally:
                 desk._close(conn)
-        norm_reason = reason.strip().lower().replace("-", "_").replace(" ", "_")
-        from copilot.store import _REFUND_MATRIX
-        if norm_reason not in _REFUND_MATRIX:
-            return {"eligible": False, "amount": 0, "message": f"Invalid refund reason: {reason}."}
-        prod = db.get_product(sku_up) if hasattr(db, "get_product") else None
-        category = str((prod or {}).get("category") or matched.get("category") or "grocery").lower()
-        if category not in _REFUND_MATRIX[norm_reason]:
-            return {"eligible": False, "amount": 0, "message": f"Reason '{norm_reason}' is not allowed for {category} items."}
-        qty = int(matched.get("qty", 1))
-        price = int(matched.get("price") or matched.get("unit_price") or (prod or {}).get("price") or 0)
-        return {"eligible": True, "amount": qty * price, "message": f"Eligible for Rs {qty * price} refund."}
+        return store.check_live_refund(sb_order, sku_up, reason, db.get_product(sku_up) or {})
 
     @tool
     def check_refund(order_id: str, sku: str, reason: str) -> str:
@@ -464,28 +447,10 @@ def _make_tools(
                 if store.get_order(order_id) is not None:
                     issued = store.issue_refund(order_id, sku, reason)
                 else:
-                    refund_id = f"RF-{len(store.list_refunds()) + 1:04d}"
-                    oid = order_id.strip().upper()
-                    rec = {
-                        "refund_id": refund_id,
-                        "order_id": oid,
-                        "sku": sku.strip().upper(),
-                        "reason": reason,
-                        "amount": amount,
-                    }
-                    store._refunds.append(rec)
-                    if getattr(store, "_db_path", None) is not None:
-                        conn = store._get_conn()
-                        try:
-                            conn.execute(
-                                "INSERT INTO store_refunds (refund_id, order_id, sku, reason, amount) VALUES (?, ?, ?, ?, ?)",
-                                (rec["refund_id"], rec["order_id"], rec["sku"], rec["reason"], rec["amount"]),
-                            )
-                            conn.commit()
-                        finally:
-                            if store._db_path != ":memory:":
-                                conn.close()
-                    issued = {"ok": True, "refund_id": refund_id, "amount": amount}
+                    order = _find_supabase_order(order_id)
+                    if order is None:
+                        return json.dumps({"result": "refused", "message": "Order unavailable."})
+                    issued = store.issue_live_refund(order, sku, reason, db.get_product(sku) or {}, amount)
                 if not issued.get("ok"):
                     return json.dumps({"result": "refused", "message": issued.get("error", "Refund failed.")})
                 return json.dumps({"result": "paid", "refund_id": issued["refund_id"], "amount": issued["amount"]})
@@ -505,6 +470,7 @@ def _make_tools(
                     sb_ord = _find_supabase_order(order_id) or store.get_order(order_id) or {}
                     on_refund_ticket(
                         {
+                            "user_id": cid,
                             "ticket_id": t_res["ticket_id"],
                             "order_id": str(sb_ord.get("order_id") or sb_ord.get("id") or order_id).upper(),
                             "customer_name": str(sb_ord.get("customer_name") or sb_ord.get("ship_name") or "Customer"),

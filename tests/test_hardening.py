@@ -61,3 +61,12 @@ def test_ORD1_dispatch_is_not_delivery(tmp_path: Path) -> None:
     response = client.post("/staff/chat", headers=headers, json={"message": f"Mark {oid} out for delivery"})
     assert response.is_success
     assert db.get_user_order(uid, oid)["status"] == "out_for_delivery"
+
+
+@pytest.mark.parametrize("day,eligible", [("20", True), ("21", True), ("19", False), ("22", False), ("xx", False)])
+def test_REF1_delivery_dates(day: str, eligible: bool) -> None:
+    order = {"id": "QB-ABC123", "status": "delivered", "delivered_at": "2026-12-" + day,
+             "items": [{"sku": "F-102", "qty": 2, "unit_price": 260}]}
+    result = Store().check_live_refund(order, "F-102", "expired", {"category": "fresh"}, date(2026, 12, 21))
+    assert result["eligible"] is eligible
+    assert result["amount"] == (520 if eligible else 0)
