@@ -1,6 +1,9 @@
 """Tests for Bonus 2: FastAPI backend and frontend."""
 
+import json
 from pathlib import Path
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -8,7 +11,7 @@ from copilot.api import create_app
 from copilot.safety import BLOCKED_REPLY
 from copilot.store import Store
 from copilot.triage import TicketTriage
-from tests.fakes import FakeChatModel
+from tests.fakes import FakeChatModel, FakeSupabaseDB
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -50,7 +53,7 @@ def test_API3_chat_and_approve_refund_flow(tmp_path: Path) -> None:
         ]
     )
     store = Store(data_dir=DATA_DIR, today="2026-12-21")
-    client = TestClient(create_app(model=fake, store=store, log_path=tmp_path / "copilot.jsonl"))
+    client, _ = _review_client(tmp_path, fake, store, "staff")
 
     chat_res = client.post("/chat", json={"message": "Refund F-102 in QB-1001", "thread_id": "api-t1"})
     assert chat_res.status_code == 200
@@ -92,7 +95,7 @@ def test_UI1_pending_endpoint_lists_and_clears_approvals(tmp_path: Path) -> None
         ]
     )
     store = Store(data_dir=DATA_DIR, today="2026-12-21")
-    client = TestClient(create_app(model=fake, store=store, log_path=tmp_path / "copilot.jsonl"))
+    client, _ = _review_client(tmp_path, fake, store, "staff")
 
     chat_res = client.post("/chat", json={"message": "Refund F-102 in QB-1001", "thread_id": "ui-t1"})
     assert chat_res.status_code == 200
@@ -237,10 +240,51 @@ def test_UIP4_pending_includes_refund_amount(tmp_path: Path) -> None:
         ]
     )
     store = Store(data_dir=DATA_DIR, today="2026-12-21")
-    client = TestClient(create_app(model=fake, store=store, log_path=tmp_path / "copilot.jsonl"))
+    client, _ = _review_client(tmp_path, fake, store, "staff")
 
     client.post("/chat", json={"message": "Refund F-102 in QB-1001", "thread_id": "uip4-t1"})
     pending = client.get("/pending").json()["pending"]
     assert len(pending) == 1
     assert pending[0]["amount"] == 520
     assert pending[0]["item_name"] == "Fresh milk (1 litre)"
+
+
+def _review_client(tmp_path: Path, fake: FakeChatModel, store: Store, role: str) -> tuple[TestClient, str]:
+    db = FakeSupabaseDB()
+    account = db.signup("reviewer@example.test", "offline-only")
+    uid = account["user"]["id"]
+    db.update_user_role(uid, role)
+    client = TestClient(create_app(model=fake, store=store, db=db, log_path=tmp_path / "copilot.jsonl"))
+    client.headers["Authorization"] = f"Bearer {account['access_token']}"
+    return client, uid
+
+
+@pytest.mark.parametrize("signed_in, expected", [(False, 401), (True, 403)])
+def test_AUTH1_restrict_queue_and_decisions(tmp_path: Path, signed_in: bool, expected: int) -> None:
+    client, _ = _review_client(tmp_path, FakeChatModel(responses=[]), Store(), "customer")
+    if not signed_in:
+        del client.headers["Authorization"]
+    assert client.get("/pending").status_code == expected
+    for decision in ("approve", "reject"):
+        response = client.post("/approve", json={"thread_id": "unknown", "decision": decision})
+        assert response.status_code == expected
+
+
+@pytest.mark.parametrize("role, decision", [("staff", "approve"), ("admin", "reject")])
+def test_AUTH2_log_verified_reviewer(tmp_path: Path, role: str, decision: str) -> None:
+    fake = FakeChatModel(responses=[
+        {"tool": "issue_refund", "args": {"order_id": "QB-1001", "sku": "F-102", "reason": "damaged"}},
+        "Done.",
+    ])
+    store = Store(today="2026-12-21")
+    client, uid = _review_client(tmp_path, fake, store, role)
+    client.post("/chat", json={"message": "Refund F-102 in QB-1001", "thread_id": "review"})
+    assert client.get("/pending").json()["pending"]
+    response = client.post("/approve", json={"thread_id": "review", "decision": decision})
+    assert response.status_code == 200
+    assert bool(store.list_refunds()) == (decision == "approve")
+    events = [json.loads(line) for line in (tmp_path / "copilot.jsonl").read_text().splitlines()]
+    approvals = [event for event in events if event["event"] == "approval"]
+    assert len(approvals) == 1
+    assert approvals[0]["staff_id"] == uid
+    assert approvals[0]["decision"] == decision

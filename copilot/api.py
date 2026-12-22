@@ -866,11 +866,13 @@ def create_app(
         return StreamingResponse(_stream_gen(), media_type="text/event-stream", headers=stream_headers)
 
     @api.get("/pending")
-    def pending() -> dict[str, list[dict[str, Any]]]:
+    def pending(request: Request) -> dict[str, list[dict[str, Any]]]:
+        _require_staff(request)
         return {"pending": list(pending_approvals.values())}
 
     @api.post("/approve")
-    def approve(req: ApproveRequest) -> dict[str, Any]:
+    def approve(req: ApproveRequest, request: Request) -> dict[str, Any]:
+        reviewer = _require_staff(request)
         if req.thread_id not in pending_approvals:
             raise HTTPException(status_code=400, detail="No pending approval for this thread.")
 
@@ -884,6 +886,7 @@ def create_app(
             "approval",
             level="INFO",
             thread_id=req.thread_id,
+            staff_id=reviewer["id"],
             tool="issue_refund",
             decision=req.decision,
             reason=reason,
