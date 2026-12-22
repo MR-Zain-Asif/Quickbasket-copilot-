@@ -65,7 +65,7 @@ def test_API3_chat_and_approve_refund_flow(tmp_path: Path) -> None:
 
     app_res = client.post(
         "/approve",
-        json={"thread_id": "api-t1", "decision": "approve", "reason": "verified photo"},
+        json={"thread_id": client.get("/pending").json()["pending"][0]["thread_id"], "decision": "approve", "reason": "verified photo"},
     )
     assert app_res.status_code == 200
     app_data = app_res.json()
@@ -107,11 +107,11 @@ def test_UI1_pending_endpoint_lists_and_clears_approvals(tmp_path: Path) -> None
     assert pending_res.status_code == 200
     items = pending_res.json()["pending"]
     assert len(items) == 1
-    assert items[0]["thread_id"] == "ui-t1"
+    assert items[0]["thread_id"] and items[0]["thread_id"] != "ui-t1"
     assert items[0]["order_id"] == "QB-1001"
     assert items[0]["sku"] == "F-102"
 
-    client.post("/approve", json={"thread_id": "ui-t1", "decision": "approve", "reason": "ok"})
+    client.post("/approve", json={"thread_id": items[0]["thread_id"], "decision": "approve", "reason": "ok"})
     assert client.get("/pending").json()["pending"] == []
 
 
@@ -280,7 +280,7 @@ def test_AUTH2_log_verified_reviewer(tmp_path: Path, role: str, decision: str) -
     client, uid = _review_client(tmp_path, fake, store, role)
     client.post("/chat", json={"message": "Refund F-102 in QB-1001", "thread_id": "review"})
     assert client.get("/pending").json()["pending"]
-    response = client.post("/approve", json={"thread_id": "review", "decision": decision})
+    response = client.post("/approve", json={"thread_id": client.get("/pending").json()["pending"][0]["thread_id"], "decision": decision})
     assert response.status_code == 200
     assert bool(store.list_refunds()) == (decision == "approve")
     events = [json.loads(line) for line in (tmp_path / "copilot.jsonl").read_text().splitlines()]

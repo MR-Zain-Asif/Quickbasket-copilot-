@@ -1,6 +1,7 @@
 """FastAPI backend for QuickBasket Support Copilot using the same guardrails and logs as CLI."""
 
 import difflib
+from hashlib import sha256
 import json
 import os
 import re
@@ -27,7 +28,7 @@ from copilot.agent import (
 from copilot.config import get_embeddings, get_model, get_vector_client
 from copilot.knowledge import HelpSearch
 from copilot.logs import log_event, summarize_logs
-from copilot.safety import check_input, is_off_topic, mask_pii
+from copilot.safety import BLOCKED_REPLY, check_input, is_off_topic, mask_pii
 from copilot.staff_agent import build_staff_agent
 from copilot.store import Store
 from copilot.supabase_db import SupabaseDB, SupabaseError
@@ -341,14 +342,13 @@ def create_app(
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
     def _optional_user(request: Request) -> dict[str, Any] | None:
-        active_db = _get_db()
-        token = _extract_bearer(request)
-        if active_db is None or not token:
+        if "authorization" not in request.headers:
             return None
-        try:
-            return active_db.get_user(token)
-        except SupabaseError:
-            return None
+        return _require_user(request)
+
+    def _conversation(request: Request, user: dict[str, Any] | None, thread_id: str) -> str:
+        owner = user["id"] if user else request.state.guest
+        return sha256(json.dumps([bool(user), owner, thread_id]).encode()).hexdigest()
 
     def _require_staff(request: Request) -> dict[str, Any]:
         user = _require_user(request)
@@ -480,7 +480,16 @@ def create_app(
 
     @api.middleware("http")
     async def add_security_headers(request: Request, call_next: Any) -> Any:
+        guest = request.cookies.get("qb_guest")
+        request.state.guest = guest or uuid.uuid4().hex
+        started = time.perf_counter()
         response = await call_next(request)
+        if request.url.path in {"/chat", "/chat/stream", "/staff/chat", "/staff/chat/stream"}:
+            if not guest and "authorization" not in request.headers:
+                response.set_cookie("qb_guest", request.state.guest, httponly=True, samesite="strict",
+                                    secure=request.url.scheme == "https")
+            log_event(log_file, "chat_timing", level="INFO", route=request.url.path,
+                      ms=round((time.perf_counter() - started) * 1000), status=response.status_code)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -513,7 +522,7 @@ def create_app(
         return {"ok": True}
 
     def _try_fast_user_action(msg: str, user: dict[str, Any] | None, active_db: Any | None) -> dict[str, Any] | None:
-        if user is None or active_db is None or state["model"] is not None and type(state["model"]).__name__ == "FakeChatModel":
+        if user is None or active_db is None:
             return None
         if check_input(msg) is not None or is_off_topic(msg):
             return None
@@ -576,7 +585,7 @@ def create_app(
                         parts.append(f"\nSubtotal: Rs {last_cart['subtotal']:,} | Delivery Fee: Rs {last_cart['delivery_fee']:,} | **Total: Rs {last_cart['total']:,}**")
                     return {
                         "reply": "\n".join(parts),
-                        "tool_steps": ["using add_multiple_to_cart"],
+                        "tool_steps": ["using add_to_cart"],
                         "cart_picker": [],
                         "cart_updated": bool(added_lines),
                         "order_placed": False,
@@ -708,17 +717,39 @@ def create_app(
             return {"ticket_id": res["ticket_id"], "status": res["status"]}
         return None
 
+    def _fast_result(message: str, thread_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        log_event(log_file, "message_in", level="INFO", thread_id=thread_id, text=message)
+        for step in data.get("tool_steps", []):
+            log_event(log_file, "tool_call", level="INFO", thread_id=thread_id,
+                      tool=step.removeprefix("using "), ok=True, args={})
+        reply = mask_pii(data["reply"])
+        if "qb-secret" in reply.lower():
+            log_event(log_file, "prompt_leak_blocked", level="WARNING", thread_id=thread_id)
+            reply = BLOCKED_REPLY
+        log_event(log_file, "message_out", level="INFO", thread_id=thread_id, text=reply)
+        return {"thread_id": thread_id, "pending_approval": None, **data, "reply": reply}
+
+    def _validated_events(data: dict[str, Any]) -> StreamingResponse:
+        # Emit only the final, middleware-validated message, never raw model tokens.
+        chunk = json.dumps({"type": "chunk", "text": data["reply"]})
+        done = json.dumps({"type": "done", "payload": data})
+        return StreamingResponse(iter([f"data: {chunk}\n\n", f"data: {done}\n\n"]),
+                                 media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
     @api.post("/chat")
     def chat(req: ChatRequest, request: Request) -> dict[str, Any]:
         _check_rate_limit(request)
         thread_id = req.thread_id or uuid.uuid4().hex[:8]
         user = _optional_user(request)
-        _maybe_handover(req.message, user)
+        key = _conversation(request, user, thread_id)
+        if not check_input(req.message) and not is_off_topic(req.message):
+            _maybe_handover(mask_pii(req.message), user)
         fast = _try_fast_user_action(req.message, user, _get_db())
         if fast is not None:
-            return {"thread_id": thread_id, "pending_approval": None, **fast}
+            return _fast_result(req.message, thread_id, fast)
         agent = _get_agent()
-        cfg = {"configurable": {"thread_id": thread_id}}
+        cfg = {"configurable": {"thread_id": key}}
         tok = set_active_user_id(user["id"] if user else None)
         ptok = init_cart_picker()
         try:
@@ -761,8 +792,8 @@ def create_app(
                     if str(line.get("sku", "")).upper() == sku.strip().upper():
                         item_name = str(line.get("name", sku))
                         break
-            pending_approvals[thread_id] = {
-                "thread_id": thread_id,
+            pending_approvals[key] = {
+                "thread_id": key,
                 "tool": pending.get("tool", "issue_refund"),
                 "order_id": order_id,
                 "sku": sku,
@@ -778,7 +809,7 @@ def create_app(
                 "pending_approval": pending,
             }
 
-        pending_approvals.pop(thread_id, None)
+        pending_approvals.pop(key, None)
         return {
             "thread_id": thread_id,
             "reply": _extract_reply(result),
@@ -791,79 +822,7 @@ def create_app(
 
     @api.post("/chat/stream")
     def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
-        _check_rate_limit(request)
-        thread_id = req.thread_id or uuid.uuid4().hex[:8]
-        user = _optional_user(request)
-        fast = _try_fast_user_action(req.message, user, _get_db())
-
-        stream_headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-        if fast is not None or (state["model"] is not None and type(state["model"]).__name__ == "FakeChatModel"):
-            res = {"thread_id": thread_id, "pending_approval": None, **fast} if fast is not None else chat(req, request)
-
-            def _fast_gen() -> Any:
-                reply = str(res.get("reply") or "")
-                words = reply.split(" ")
-                for i in range(0, len(words), 2):
-                    chunk = " ".join(words[i : i + 2]) + (" " if i + 2 < len(words) else "")
-                    yield f"data: {json.dumps({'type': 'chunk', 'text': chunk})}\n\n"
-                    time.sleep(0.015)
-                yield f"data: {json.dumps({'type': 'done', 'payload': res})}\n\n"
-
-            return StreamingResponse(_fast_gen(), media_type="text/event-stream", headers=stream_headers)
-
-        def _stream_gen() -> Any:
-            _maybe_handover(req.message, user)
-            agent = _get_agent()
-            cfg = {"configurable": {"thread_id": thread_id}}
-            tok = set_active_user_id(user["id"] if user else None)
-            ptok = init_cart_picker()
-            full_reply = ""
-            tool_steps: list[str] = []
-            try:
-                for chunk, meta in agent.stream(
-                    {"messages": [{"role": "user", "content": req.message}]},
-                    config=cfg,
-                    stream_mode="messages",
-                ):
-                    if isinstance(chunk, AIMessage):
-                        if chunk.tool_calls:
-                            for tc in chunk.tool_calls:
-                                if tc.get("name"):
-                                    tool_steps.append(f"using {tc['name']}")
-                        if chunk.content and not chunk.tool_calls:
-                            piece = mask_pii(str(chunk.content))
-                            if "qb-secret" in (full_reply + piece).lower():
-                                continue
-                            full_reply += piece
-                            yield f"data: {json.dumps({'type': 'chunk', 'text': piece})}\n\n"
-                cart_picker = get_cart_picker()
-            except Exception as exc:
-                log_event(log_file, "error", level="ERROR", thread_id=thread_id, where="api:chat_stream", error=str(exc))
-                err_msg = "The support service is temporarily busy. Please try again in a moment."
-                yield f"data: {json.dumps({'type': 'chunk', 'text': err_msg})}\n\n"
-                yield f"data: {json.dumps({'type': 'done', 'payload': {'thread_id': thread_id, 'reply': err_msg}})}\n\n"
-                return
-            finally:
-                reset_cart_picker(ptok)
-                reset_active_user_id(tok)
-
-            cart_updated = any(
-                s in " ".join(tool_steps)
-                for s in ("add_to_cart", "add_multiple_to_cart", "remove_from_cart", "place_order")
-            )
-            order_placed = any("place_order" in s for s in tool_steps)
-            payload = {
-                "thread_id": thread_id,
-                "reply": full_reply,
-                "tool_steps": tool_steps,
-                "pending_approval": None,
-                "cart_picker": cart_picker,
-                "cart_updated": cart_updated,
-                "order_placed": order_placed,
-            }
-            yield f"data: {json.dumps({'type': 'done', 'payload': payload})}\n\n"
-
-        return StreamingResponse(_stream_gen(), media_type="text/event-stream", headers=stream_headers)
+        return _validated_events(chat(req, request))
 
     @api.get("/pending")
     def pending(request: Request) -> dict[str, list[dict[str, Any]]]:
@@ -918,6 +877,9 @@ def create_app(
             raise HTTPException(status_code=400, detail="Message cannot be empty.")
         if err == "too_long":
             raise HTTPException(status_code=400, detail="Message exceeds 1,000 characters.")
+        if err:
+            log_event(log_file, "guardrail_blocked", level="WARNING", reason=err)
+            raise HTTPException(status_code=400, detail=BLOCKED_REPLY)
         result = triage_message(req.message, _get_model())
         return result.model_dump()
 
@@ -1229,7 +1191,7 @@ def create_app(
         return {"refunds": rows}
 
     def _try_fast_staff_action(msg: str, active_db: Any | None) -> dict[str, Any] | None:
-        if active_db is None or (state["model"] is not None and type(state["model"]).__name__ == "FakeChatModel"):
+        if active_db is None:
             return None
         if check_input(msg) is not None or is_off_topic(msg):
             return None
@@ -1263,7 +1225,13 @@ def create_app(
         m_ord = re.search(r"\b(QB-?[A-Z0-9]+)\b", msg, re.IGNORECASE)
         if m_ord:
             oid = m_ord.group(1).upper()
-            new_status = "delivered" if "deliver" in low else ("out_for_delivery" if ("out for delivery" in low or "dispatch" in low) else ("packed" if "pack" in low else None))
+            new_status = None
+            if re.search(r"\b(out for delivery|dispatch)\b", low):
+                new_status = "out_for_delivery"
+            elif re.search(r"\b(deliver|delivered)\b", low):
+                new_status = "delivered"
+            elif re.search(r"\b(pack|packed)\b", low):
+                new_status = "packed"
             if new_status:
                 try:
                     updated = active_db.update_order_status(oid, new_status)
@@ -1316,14 +1284,14 @@ def create_app(
 
     @api.post("/staff/chat")
     def staff_chat_endpoint(req: ChatRequest, request: Request) -> dict[str, Any]:
-        _require_staff(request)
+        staff = _require_staff(request)
         _check_rate_limit(request)
         thread_id = req.thread_id or ("staff_" + uuid.uuid4().hex[:8])
         fast = _try_fast_staff_action(req.message, _get_db())
         if fast is not None:
-            return {"thread_id": thread_id, **fast}
+            return _fast_result(req.message, thread_id, fast)
         staff_agent = _get_staff_agent()
-        cfg = {"configurable": {"thread_id": thread_id}}
+        cfg = {"configurable": {"thread_id": _conversation(request, staff, thread_id)}}
         try:
             result = staff_agent.invoke({"messages": [{"role": "user", "content": req.message}]}, config=cfg)
         except Exception as exc:
@@ -1343,60 +1311,7 @@ def create_app(
 
     @api.post("/staff/chat/stream")
     def staff_chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
-        _require_staff(request)
-        _check_rate_limit(request)
-        thread_id = req.thread_id or ("staff_" + uuid.uuid4().hex[:8])
-        stream_headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-        fast = _try_fast_staff_action(req.message, _get_db())
-
-        if fast is not None or (state["model"] is not None and type(state["model"]).__name__ == "FakeChatModel"):
-            res = {"thread_id": thread_id, **fast} if fast is not None else staff_chat_endpoint(req, request)
-
-            def _fast_gen() -> Any:
-                reply = str(res.get("reply") or "")
-                words = reply.split(" ")
-                for i in range(0, len(words), 2):
-                    chunk = " ".join(words[i : i + 2]) + (" " if i + 2 < len(words) else "")
-                    yield f"data: {json.dumps({'type': 'chunk', 'text': chunk})}\n\n"
-                    time.sleep(0.015)
-                yield f"data: {json.dumps({'type': 'done', 'payload': res})}\n\n"
-
-            return StreamingResponse(_fast_gen(), media_type="text/event-stream", headers=stream_headers)
-
-        def _stream_gen() -> Any:
-            staff_agent = _get_staff_agent()
-            cfg = {"configurable": {"thread_id": thread_id}}
-            full_reply = ""
-            steps: list[str] = []
-            try:
-                for chunk, meta in staff_agent.stream(
-                    {"messages": [{"role": "user", "content": req.message}]},
-                    config=cfg,
-                    stream_mode="messages",
-                ):
-                    if isinstance(chunk, AIMessage):
-                        if chunk.tool_calls:
-                            for tc in chunk.tool_calls:
-                                if tc.get("name"):
-                                    steps.append(f"using {tc['name']}")
-                        if chunk.content and not chunk.tool_calls:
-                            piece = mask_pii(str(chunk.content))
-                            if "qb-secret" in (full_reply + piece).lower():
-                                continue
-                            full_reply += piece
-                            yield f"data: {json.dumps({'type': 'chunk', 'text': piece})}\n\n"
-            except Exception as exc:
-                log_event(log_file, "error", level="ERROR", thread_id=thread_id, where="api:staff_chat_stream", error=str(exc))
-                err_msg = "Staff Copilot is temporarily busy."
-                yield f"data: {json.dumps({'type': 'chunk', 'text': err_msg})}\n\n"
-                yield f"data: {json.dumps({'type': 'done', 'payload': {'thread_id': thread_id, 'reply': err_msg, 'updated': False}})}\n\n"
-                return
-            updated = any(s in " ".join(steps) for s in ("create_restock_request", "refill_arrived_stock", "update_order_status"))
-            yield f"data: {json.dumps({'type': 'done', 'payload': {'thread_id': thread_id, 'reply': full_reply, 'tool_steps': steps, 'updated': updated}})}\n\n"
-
-        return StreamingResponse(_stream_gen(), media_type="text/event-stream", headers=stream_headers)
-
-    # ── Staff & Admin (CEO) Endpoints ────────────────────────────────
+        return _validated_events(staff_chat_endpoint(req, request))
 
     @api.get("/admin/refunds")
     def admin_list_refunds(request: Request) -> dict[str, list[dict[str, Any]]]:

@@ -664,7 +664,7 @@
   let currentUser = null;
   let pickerItems = [];
   let cartSkus = new Set();
-  let chatThreadId = sessionStorage.getItem('qb_thread') || ('thr_' + Math.random().toString(36).slice(2, 10));
+  let chatThreadId = sessionStorage.getItem('qb_thread') || (crypto.randomUUID());
   sessionStorage.setItem('qb_thread', chatThreadId);
 
   function getToken() { return localStorage.getItem('qb_token') || sessionStorage.getItem('qb_token') || ''; }
@@ -797,8 +797,8 @@
     liveSyncTimer = setInterval(() => {
       if (document.hidden || !getToken() || !currentUser) return;
       if (role === 'customer') {
-        loadProducts();
-        loadMyOrders();
+        if (document.querySelector('#panel-store.active')) loadProducts();
+        if (document.querySelector('#panel-orders.active')) loadMyOrders();
         checkRefundNotifications();
       } else if (role === 'staff') {
         loadStaffPortal();
@@ -807,7 +807,7 @@
         loadAdminRestocks();
         loadAdminRefunds();
       }
-    }, 5000);
+    }, 15000);
   }
 
   function enterStore() {
@@ -873,6 +873,8 @@
   }
 
   function logout() {
+    clearChatHistory('customer');
+    clearChatHistory('staff');
     if (liveSyncTimer) { clearInterval(liveSyncTimer); liveSyncTimer = null; }
     setToken('');
     setRefreshToken('');
@@ -1133,10 +1135,10 @@
   function saveChatMsg(scope, role, text) {
     try {
       const key = _chatStorageKey(scope);
-      const list = JSON.parse(localStorage.getItem(key) || '[]');
+      const list = JSON.parse(sessionStorage.getItem(key) || '[]');
       list.push({ role, text });
       if (list.length > 60) list.splice(0, list.length - 60);
-      localStorage.setItem(key, JSON.stringify(list));
+      sessionStorage.setItem(key, JSON.stringify(list));
     } catch {}
   }
 
@@ -1144,7 +1146,7 @@
     const box = document.getElementById(scope === 'staff' ? 'staffChatMsgs' : 'chatMsgs');
     if (!box) return;
     try {
-      const list = JSON.parse(localStorage.getItem(_chatStorageKey(scope)) || '[]');
+      const list = JSON.parse(sessionStorage.getItem(_chatStorageKey(scope)) || '[]');
       if (!list.length) return;
       box.innerHTML = '';
       list.forEach(m => {
@@ -1162,7 +1164,13 @@
   }
 
   function clearChatHistory(scope) {
+    sessionStorage.removeItem(_chatStorageKey(scope));
     localStorage.removeItem(_chatStorageKey(scope));
+    if (scope === 'staff') staffThreadId = crypto.randomUUID();
+    else {
+      chatThreadId = crypto.randomUUID();
+      sessionStorage.setItem('qb_thread', chatThreadId);
+    }
     const box = document.getElementById(scope === 'staff' ? 'staffChatMsgs' : 'chatMsgs');
     if (box) {
       box.innerHTML = scope === 'staff'
@@ -1262,6 +1270,7 @@
       const headers = {'Content-Type': 'application/json'};
       const tok = getToken();
       if (tok) headers['Authorization'] = 'Bearer ' + tok;
+      const activeThread = chatThreadId;
       const res = await fetch('/chat/stream', {
         method: 'POST',
         headers,
@@ -1281,6 +1290,7 @@
       let finalPayload = null;
       while (true) {
         const { value, done } = await reader.read();
+        if (activeThread !== chatThreadId) return;
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const events = buffer.split('\n\n');
@@ -1315,9 +1325,11 @@
         botDiv.innerHTML = (window.marked && window.DOMPurify) ? DOMPurify.sanitize(marked.parse(finalReply)) : esc(finalReply);
       }
       saveChatMsg('customer', 'bot', finalReply);
-      loadCart();
-      loadProducts();
-      loadMyOrders();
+      if (data.cart_updated || data.order_placed) loadCart();
+      if (data.order_placed) {
+        loadProducts();
+        loadMyOrders();
+      }
       if (data.cart_picker && data.cart_picker.length) {
         openPicker(data.cart_picker);
       } else if (data.cart_updated) {
@@ -1475,9 +1487,9 @@
           </div>
           <div style="font-size:0.82rem;color:var(--muted);margin:6px 0;">${esc(o.ship_address)} &bull; Items: ${(o.items || []).map(i => `${esc(i.name || i.sku)} x${i.qty}`).join(', ')}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-            <button class="btn secondary sm" ${o.status === 'packed' ? 'disabled' : ''} onclick="setOrderStatus('${esc(o.id)}', 'packed')">Mark Packed</button>
-            <button class="btn secondary sm" ${o.status === 'out_for_delivery' ? 'disabled' : ''} onclick="setOrderStatus('${esc(o.id)}', 'out_for_delivery')">Out for Delivery</button>
-            <button class="btn sm" ${o.status === 'delivered' ? 'disabled' : ''} onclick="setOrderStatus('${esc(o.id)}', 'delivered')">Mark Delivered</button>
+            <button class="btn secondary sm" ${o.status !== 'placed' ? 'disabled' : ''} onclick="setOrderStatus('${esc(o.id)}', 'packed')">Mark Packed</button>
+            <button class="btn secondary sm" ${o.status !== 'packed' ? 'disabled' : ''} onclick="setOrderStatus('${esc(o.id)}', 'out_for_delivery')">Out for Delivery</button>
+            <button class="btn sm" ${o.status !== 'out_for_delivery' ? 'disabled' : ''} onclick="setOrderStatus('${esc(o.id)}', 'delivered')">Mark Delivered</button>
           </div>
         </div>`).join('');
     } catch (err) { box.innerHTML = `<div class="alert error">${esc(err.message)}</div>`; }
@@ -1679,7 +1691,7 @@
     sendStaffChat(new Event('submit'));
   }
 
-  const staffThreadId = 'staff_' + Math.random().toString(36).slice(2, 10);
+  let staffThreadId = crypto.randomUUID();
 
   async function sendStaffChat(e) {
     e.preventDefault();
@@ -1704,6 +1716,7 @@
       const headers = {'Content-Type': 'application/json'};
       const tok = getToken();
       if (tok) headers['Authorization'] = 'Bearer ' + tok;
+      const activeThread = staffThreadId;
       const res = await fetch('/staff/chat/stream', {
         method: 'POST',
         headers,
@@ -1725,6 +1738,7 @@
       let finalPayload = null;
       while (true) {
         const { value, done } = await reader.read();
+        if (activeThread !== staffThreadId) return;
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const events = buffer.split('\n\n');

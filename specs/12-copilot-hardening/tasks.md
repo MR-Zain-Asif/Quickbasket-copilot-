@@ -1,5 +1,5 @@
-- [ ] ISO1
-- [ ] SAFE1
+- [x] ISO1
+- [x] SAFE1
 - [ ] REF1
 - [ ] ORD1
 - [ ] DB1

@@ -141,16 +141,6 @@ def _make_tools(
             uid = _active_user_id.get()
             if uid:
                 result = db.get_user_order(uid, order_id)
-            elif hasattr(db, "get_order_by_id"):
-                result = db.get_order_by_id(order_id)
-            elif hasattr(db, "list_all_orders"):
-                oid = order_id.strip().upper()
-                if not oid.startswith("QB-") and oid.startswith("QB"):
-                    oid = "QB-" + oid[2:]
-                for o in db.list_all_orders():
-                    if str(o.get("id", "")).upper() == oid:
-                        result = o
-                        break
         if result is None:
             return "not found"
         return json.dumps(result, ensure_ascii=False)
@@ -186,15 +176,6 @@ def _make_tools(
         uid = _active_user_id.get()
         if uid:
             return db.get_user_order(uid, order_id)
-        if hasattr(db, "get_order_by_id"):
-            return db.get_order_by_id(order_id)
-        if hasattr(db, "list_all_orders"):
-            oid = order_id.strip().upper()
-            if not oid.startswith("QB-") and oid.startswith("QB"):
-                oid = "QB-" + oid[2:]
-            for o in db.list_all_orders():
-                if str(o.get("id", "")).upper() == oid:
-                    return o
         return None
 
     def _check_refund_with_db(order_id: str, sku: str, reason: str) -> dict[str, Any]:
