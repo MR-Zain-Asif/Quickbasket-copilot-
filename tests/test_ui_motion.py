@@ -81,3 +81,13 @@ def test_UIA8_per_tab_session_storage_only(tmp_path: Path) -> None:
     assert "localStorage.setItem('qb_token'" not in html
     assert "localStorage.getItem('qb_refresh_token')" not in html
     assert "sessionStorage.getItem('qb_token')" in html
+
+
+def test_UIA9_all_product_images_present_and_nonempty(tmp_path: Path) -> None:
+    import json
+    products = json.loads((DATA_DIR / "products.json").read_text(encoding="utf-8"))
+    img_dir = Path(__file__).resolve().parent.parent / "frontend" / "images"
+    for p in products:
+        img = img_dir / f"{p['sku']}.jpg"
+        assert img.exists(), f"Missing image for {p['sku']}"
+        assert img.stat().st_size > 10_000, f"Image too small for {p['sku']}"

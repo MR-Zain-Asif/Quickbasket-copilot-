@@ -1225,32 +1225,52 @@
     }
     list.innerHTML = items.map(it => `
       <div class="cart-item">
-        <div>
-          <div style="font-weight:700;">${esc(it.name)}</div>
-          <div style="font-size:0.8rem;color:var(--muted);">Rs ${it.unit_price} each &middot; Stock: ${it.stock}</div>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <img src="/images/${encodeURIComponent(it.sku)}.jpg" alt="${esc(it.name)}" style="width:44px;height:44px;border-radius:8px;object-fit:cover;border:1px solid var(--border);background:var(--surface-alt);" onerror="this.style.display='none'" />
+          <div>
+            <div style="font-weight:700;">${esc(it.name)}</div>
+            <div style="font-size:0.8rem;color:var(--muted);">Rs ${it.unit_price} each &middot; Stock: ${it.stock}</div>
+          </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
-          <button class="btn secondary sm" onclick="updateCartQty('${esc(it.sku)}', ${it.qty - 1})">-</button>
-          <strong>${it.qty}</strong>
-          <button class="btn secondary sm" ${it.qty >= it.stock ? 'disabled' : ''} onclick="updateCartQty('${esc(it.sku)}', ${it.qty + 1})">+</button>
+          <button type="button" class="btn secondary sm" onclick="updateCartQty('${esc(it.sku)}', ${it.qty - 1}, this)">-</button>
+          <strong style="min-width:20px;text-align:center;">${it.qty}</strong>
+          <button type="button" class="btn secondary sm" ${it.qty >= it.stock ? 'disabled' : ''} onclick="updateCartQty('${esc(it.sku)}', ${it.qty + 1}, this)">+</button>
           <span style="min-width:74px;text-align:right;font-weight:700;">Rs ${Number(it.line_total).toLocaleString()}</span>
-          <button class="btn danger sm" onclick="removeCartItem('${esc(it.sku)}')">&times;</button>
+          <button type="button" class="btn danger sm" aria-label="Remove item" onclick="removeCartItem('${esc(it.sku)}', this)">&times;</button>
         </div>
       </div>`).join('');
   }
 
-  async function updateCartQty(sku, qty) {
-    try {
-      const cart = await apiFetch('/cart/item', { method: 'PATCH', body: JSON.stringify({ sku, qty }) });
-      renderCart(cart);
-    } catch (err) { showToast(err.message); }
+  function _setRowBusy(btn, busy) {
+    const row = btn && btn.closest('.cart-item');
+    if (row) row.querySelectorAll('button').forEach(b => { b.disabled = busy; });
   }
 
-  async function removeCartItem(sku) {
+  async function updateCartQty(sku, qty, btn) {
+    _setRowBusy(btn, true);
+    try {
+      const cart = qty <= 0
+        ? await apiFetch('/cart/item/' + encodeURIComponent(sku), { method: 'DELETE' })
+        : await apiFetch('/cart/item', { method: 'PATCH', body: JSON.stringify({ sku, qty }) });
+      renderCart(cart);
+      showToast(qty <= 0 ? 'Item removed from cart' : 'Quantity updated');
+    } catch (err) {
+      _setRowBusy(btn, false);
+      showToast(err.message);
+    }
+  }
+
+  async function removeCartItem(sku, btn) {
+    _setRowBusy(btn, true);
     try {
       const cart = await apiFetch('/cart/item/' + encodeURIComponent(sku), { method: 'DELETE' });
       renderCart(cart);
-    } catch (err) { showToast(err.message); }
+      showToast('Item removed from cart');
+    } catch (err) {
+      _setRowBusy(btn, false);
+      showToast(err.message);
+    }
   }
 
   async function submitCheckout(e) {
@@ -1421,9 +1441,12 @@
     if (!pickerItems.length) return;
     document.getElementById('pickerList').innerHTML = pickerItems.map((it, idx) => `
       <div class="picker-row">
-        <div>
-          <div style="font-weight:700;">${esc(it.name)}</div>
-          <div style="font-size:0.8rem;color:var(--muted);">Rs ${Number(it.price).toLocaleString()} &middot; ${it.stock} in stock</div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <img src="/images/${encodeURIComponent(it.sku)}.jpg" alt="${esc(it.name)}" style="width:40px;height:40px;border-radius:8px;object-fit:cover;border:1px solid var(--border);background:var(--surface-alt);" onerror="this.style.display='none'" />
+          <div>
+            <div style="font-weight:700;">${esc(it.name)}</div>
+            <div style="font-size:0.8rem;color:var(--muted);">Rs ${Number(it.price).toLocaleString()} &middot; ${it.stock} in stock</div>
+          </div>
         </div>
         <input type="number" class="qty-input" id="pick-qty-${idx}" value="${it.suggested_qty ?? 1}" min="0" max="${it.stock}" />
       </div>`).join('');
