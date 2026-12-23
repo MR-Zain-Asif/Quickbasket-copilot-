@@ -243,28 +243,98 @@
     }
     .picker-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
     .picker-row:last-child { border-bottom: none; }
+
+    /* QuickBasket visual system */
+    :root {
+      --bg: #f5f4ef;
+      --surface: #fffefa;
+      --surface-alt: #f0f4ea;
+      --border: #dce2d6;
+      --text: #1b3026;
+      --muted: #586d60;
+      --brand: #186c47;
+      --brand-dark: #115239;
+      --brand-soft: #e9f3e9;
+      --accent: #d96d38;
+      --accent-soft: #fff0e6;
+      --danger: #b8423b;
+      --danger-soft: #fff0ec;
+      --shadow: 0 1px 2px rgba(24, 50, 34, .04), 0 14px 34px rgba(24, 50, 34, .06);
+      font-family: "Avenir Next", "Segoe UI", Arial, sans-serif;
+    }
+    body { background: var(--bg); }
+    h1, h2, h3 { color: var(--text); letter-spacing: -.025em; }
+    .brand-mark { display:block; flex-shrink:0; border-radius:13px; }
+    .auth-wrap { background: #e9eee5; }
+    .auth-wrap::before {
+      content:""; position:absolute; inset:0; pointer-events:none;
+      background: repeating-linear-gradient(120deg, transparent 0 64px, rgba(21,85,56,.035) 65px 66px);
+    }
+    .auth-card { max-width:440px; padding:38px; border-radius:20px; background:var(--surface); box-shadow:0 24px 64px rgba(19,56,37,.12); }
+    .auth-brand { margin-bottom:30px; }
+    .auth-tab.active { color:var(--brand-dark); }
+    .btn { border-radius:9px; transition:background .16s, transform .16s, box-shadow .16s; }
+    .btn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 5px 15px rgba(17,82,57,.13); }
+    .promo-strip { background:#173e2c; color:#f5f5e9; letter-spacing:.035em; }
+    .promo-strip span { color:#e8a579; padding:0 8px; }
+    .site-header { background:rgba(255,254,250,.97); backdrop-filter:blur(12px); border-bottom-color:var(--border); }
+    .header-left { min-width:190px; }
+    .header-nav { gap:2px; }
+    .nav-btn { border-radius:8px; }
+    .nav-btn.active { color:var(--brand-dark); border-color:var(--border); }
+    .nav-btn.copilot-btn { background:var(--brand); }
+    .nav-btn.copilot-btn:hover { background:var(--brand-dark); }
+    .main-wrap { max-width:1280px; padding:30px 24px 60px; }
+    .card, .prod-card, .chat-box { border-radius:15px; box-shadow:var(--shadow); }
+    .prod-card { transition:transform .18s, box-shadow .18s, border-color .18s; }
+    .prod-card:hover { transform:translateY(-3px); border-color:#a7c4a9; box-shadow:0 12px 26px rgba(24,50,34,.10); }
+    .prod-visual.fresh { background:#e9f3e9; color:var(--brand-dark); }
+    .prod-visual.grocery { background:#f9eee1; color:#8e552b; }
+    .prod-visual.electronics { background:#eaf0ed; color:#315e57; }
+    .prod-visual.household { background:#f1ede4; color:#615b4d; }
+    .prod-price, .stat-val { color:var(--brand-dark); }
+    .chat-head { background:var(--brand-soft); }
+    input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline:3px solid #d99062; outline-offset:2px; }
+    @media (max-width: 900px) {
+      .site-header { align-items:flex-start; padding:12px 16px; }
+      .header-nav { order:3; width:100%; flex-wrap:nowrap; overflow-x:auto; padding-bottom:3px; }
+      .nav-btn { white-space:nowrap; }
+      .header-right { margin-left:auto; }
+      .main-wrap { padding:20px 14px 40px; }
+      .prod-grid { grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); }
+    }
+    @media (max-width: 560px) {
+      .promo-strip { font-size:.7rem; }
+      .auth-card { padding:25px; }
+      .site-header { gap:8px; }
+      .header-left { min-width:0; }
+      .header-left .brand-mark { width:36px; height:36px; }
+      .header-right #welcomeUser { display:none; }
+      .prod-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+      .prod-card { padding:11px; }
+      .chat-box { height:calc(100dvh - 175px); min-height:400px; }
+      .msg { max-width:92%; }
+      .chat-form { padding:10px; }
+      .cart-layout { grid-template-columns:1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
+    }
   </style>
 </head>
 <body>
 
   <!-- AUTH GATE -->
   <div id="authView" class="auth-wrap hidden">
-    <div class="auth-orb one"></div>
-    <div class="auth-orb two"></div>
-    <div class="auth-orb three"></div>
+
     <div class="auth-card">
       <div class="auth-brand">
-        <svg width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="QuickBasket Logo">
-          <rect width="44" height="44" rx="12" fill="#F0FDF4" stroke="#BBF7D0"/>
-          <path d="M11 19H33L30.2 32.5C29.9 34 28.6 35 27.1 35H16.9C15.4 35 14.1 34 13.8 32.5L11 19Z" fill="#16A34A"/>
-          <path d="M16 19L19.5 11.5M28 19L24.5 11.5" stroke="#16A34A" stroke-width="2.4" stroke-linecap="round"/>
-          <path d="M23.5 21L18.5 27H22.2L20.8 32.5L26 26.2H22.2L23.5 21Z" fill="#FF5A1F"/>
-        </svg>
+        <img class="brand-mark" src="/logo.svg" alt="QuickBasket" width="44" height="44" />
         <div>
           <div style="font-size:1.25rem;font-weight:800;letter-spacing:-0.02em;">
             <span style="color:#FF5A1F;">Quick</span><span style="color:#16A34A;">Basket</span>
           </div>
-          <div style="font-size:0.8rem;color:var(--muted);">Karachi Grocery Store &amp; AI Copilot</div>
+          <div style="font-size:0.8rem;color:var(--muted);">Groceries for Karachi</div>
         </div>
       </div>
 
@@ -295,20 +365,15 @@
 
   <!-- MODERN WHITE-THEME STOREFRONT APP -->
   <div id="appView" class="hidden">
-    <div class="promo-strip"><span>15-MIN EXPRESS</span> &bull; Fresh Groceries Across Karachi &bull; Flat Rs 100 Delivery</div>
+    <div class="promo-strip">Fresh groceries across Karachi <span>•</span> Flat Rs 100 delivery</div>
     <header class="site-header">
       <div class="header-left" onclick="showPanel('store', document.querySelector('[data-panel=store]'))">
-        <svg width="38" height="38" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="QuickBasket Logo">
-          <rect width="44" height="44" rx="12" fill="#F0FDF4" stroke="#BBF7D0"/>
-          <path d="M11 19H33L30.2 32.5C29.9 34 28.6 35 27.1 35H16.9C15.4 35 14.1 34 13.8 32.5L11 19Z" fill="#16A34A"/>
-          <path d="M16 19L19.5 11.5M28 19L24.5 11.5" stroke="#16A34A" stroke-width="2.4" stroke-linecap="round"/>
-          <path d="M23.5 21L18.5 27H22.2L20.8 32.5L26 26.2H22.2L23.5 21Z" fill="#FF5A1F"/>
-        </svg>
+        <img class="brand-mark" src="/logo.svg" alt="" width="42" height="42" />
         <div>
           <div style="font-weight:800;font-size:1.08rem;line-height:1.1;letter-spacing:-0.02em;">
             <span style="color:#FF5A1F;">Quick</span><span style="color:#16A34A;">Basket</span>
           </div>
-          <div style="font-size:0.72rem;color:var(--muted);">Karachi Fresh Store</div>
+          <div style="font-size:0.72rem;color:var(--muted);">Karachi • Fresh every day</div>
         </div>
       </div>
 
@@ -319,9 +384,9 @@
         </button>
         <button class="nav-btn cust-nav" data-panel="orders" onclick="showPanel('orders', this)">My Orders</button>
         <button class="nav-btn cust-nav" data-panel="refund" onclick="showPanel('refund', this)">Refunds</button>
-        <button class="nav-btn copilot-btn cust-nav" data-panel="copilot" onclick="showPanel('copilot', this)">AI Copilot</button>
+        <button class="nav-btn copilot-btn cust-nav" data-panel="copilot" onclick="showPanel('copilot', this)">Ask QuickBasket</button>
         <button class="nav-btn hidden" id="navStaffBtn" data-panel="staff" onclick="showPanel('staff', this)">Staff Portal</button>
-        <button class="nav-btn hidden" id="navAdminBtn" data-panel="admin" onclick="showPanel('admin', this)" style="border-color:#fed7aa;color:#ea580c;">CEO Admin Panel</button>
+        <button class="nav-btn hidden" id="navAdminBtn" data-panel="admin" onclick="showPanel('admin', this)" style="border-color:#fed7aa;color:#ea580c;">Admin</button>
       </nav>
 
       <div class="header-right">
@@ -337,7 +402,7 @@
       <!-- STOREFRONT PANEL -->
       <section id="panel-store" class="panel active">
         <div class="store-toolbar" style="background:var(--surface);border:1px solid var(--border);padding:14px 18px;border-radius:16px;">
-          <input type="text" id="storeSearch" placeholder="Search fresh milk, basmati rice, LED bulbs, biscuits..." style="max-width:380px;background:#F8FAFC;" oninput="loadProducts()" />
+          <input type="text" id="storeSearch" placeholder="Search products" style="max-width:380px;background:#F8FAFC;" oninput="loadProducts()" />
           <div class="cat-pills">
             <button class="cat-pill active" onclick="setCategory('', this)">All Aisles</button>
             <button class="cat-pill" onclick="setCategory('fresh', this)">Fresh Produce</button>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">QuickBasket</title>
+  <rect width="64" height="64" rx="17" fill="#186c47"/>
+  <path d="M15 27h34l-4.3 21.3a5 5 0 0 1-4.9 4H24.2a5 5 0 0 1-4.9-4L15 27Z" fill="#f7f5e9"/>
+  <path d="m23 27 4-13m14 13-4-13" fill="none" stroke="#f7f5e9" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M25 36c2.5-2.2 5-1.8 7 0 2-1.8 4.5-2.2 7 0" fill="none" stroke="#186c47" stroke-width="3" stroke-linecap="round"/>
+  <path d="M31 42c-5-3.5-4.5-8 1-10 5.5 2 6 6.5 1 10h-2Z" fill="#d96d38"/>
+  <path d="M32 30v15" fill="none" stroke="#186c47" stroke-width="2" stroke-linecap="round"/>
+</svg>

@@ -468,6 +468,10 @@ def create_app(
             return HTMLResponse("<h1>QuickBasket Support Copilot</h1>")
         return HTMLResponse(html_path.read_text(encoding="utf-8"))
 
+    @api.get("/logo.svg")
+    def logo() -> Response:
+        return Response((FRONTEND_DIR / "logo.svg").read_text(encoding="utf-8"), media_type="image/svg+xml")
+
     @api.get("/vendor/{filename}")
     def vendor_asset(filename: str) -> Response:
         if filename not in ("marked.min.js", "purify.min.js"):
