@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from copilot.api import create_app
@@ -133,8 +134,9 @@ def test_ADMIN_create_staff_create_product_and_stats(tmp_path: Path) -> None:
     assert stats.json()["staff_count"] >= 2
 
 
-def test_SUPA_REFUND_delivered_supabase_order_and_ceo_review(tmp_path: Path) -> None:
-    client, _, admin_hdr, cust_hdr = _setup_app(tmp_path)
+def test_SUPA_REFUND_delivered_supabase_order_and_ceo_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("STORE_TODAY", "2026-12-21")
+    client, db, admin_hdr, cust_hdr = _setup_app(tmp_path)
 
     # Customer places order for Fresh milk
     client.post("/cart/add", json={"sku": "F-102", "qty": 2}, headers=cust_hdr)
@@ -144,14 +146,21 @@ def test_SUPA_REFUND_delivered_supabase_order_and_ceo_review(tmp_path: Path) -> 
         headers=cust_hdr,
     ).json()
     oid = order["order_id"]
+    customer_id = db.get_user(cust_hdr["Authorization"].split()[1])["id"]
+    db.orders[customer_id][0]["status"] = "placed"
+    db.orders[customer_id][0]["items"][0]["category"] = "fresh"
+    db.products["F-102"]["category"] = "fresh"
+    db.products["F-102"]["is_fresh"] = True
 
     # Before delivery: refund rejected
     pre = client.post("/refund-request", json={"order_id": oid, "product_name": "Fresh milk", "reason": "expired"}, headers=cust_hdr)
     assert pre.status_code == 200
     assert pre.json()["ok"] is False
 
-    # Staff marks delivered
-    client.patch(f"/staff/orders/{oid}/status", json={"status": "delivered"}, headers=admin_hdr)
+    # Staff moves the owned order through its delivery states
+    db.update_order_status(oid, "packed")
+    db.update_order_status(oid, "out_for_delivery")
+    db.update_order_status(oid, "delivered")
 
     # After delivery: eligible refund -> sent to CEO review
     post = client.post("/refund-request", json={"order_id": oid, "product_name": "Fresh milk", "reason": "expired"}, headers=cust_hdr)

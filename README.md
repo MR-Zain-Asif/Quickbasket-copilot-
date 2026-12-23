@@ -208,3 +208,11 @@ Open **`http://127.0.0.1:8000`** in your browser.
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0F172A,50:16A34A,100:FF5A1F&height=120&section=footer&text=Built%20for%20Karachi%20-%20Powered%20by%20LangChain%20and%20Supabase&fontSize=16&fontColor=FFFFFF&fontAlignY=70" width="100%" alt="QuickBasket Footer" />
 
 </div>
+
+### Database migrations and response timing
+
+Apply `migrations/001_checkout.sql` and `migrations/002_portal_records.sql` to the target Supabase project before deploying this backend. Checkout calls a service-role RPC that writes the order, order lines, stock and cart in one transaction. The second migration copies existing refund and restock records from `staff_keys` when that table exists. Schedule the migration and backend rollout together so the old backend cannot write to the legacy table after the copy.
+
+The JSON Lines audit log includes `chat_timing` events with the route and elapsed milliseconds. Compare warm and cold requests separately. The model limiter admits requests immediately while the rolling minute has available capacity. At the default quota, a seventh model call in a minute waits for the oldest call to expire. Each backend process has its own limiter.
+
+For durable chat and pending approvals, also apply `migrations/003_conversations.sql` and set the server-side `CHECKPOINT_DATABASE_URL` to a direct or session-pooled PostgreSQL connection. The connection role needs ownership of the private schema or permissions to create and update its tables. Start the service once to initialize the LangGraph tables before adding workers. Without this setting the API uses process-local conversation storage.

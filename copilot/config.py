@@ -1,16 +1,70 @@
 """Configuration and model factory for QuickBasket Support Copilot."""
 
+import asyncio
+from collections import deque
+from collections.abc import Callable
+import math
 import os
+from threading import Lock
+import time
 import sys
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_core.rate_limiters import BaseRateLimiter
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_voyageai import VoyageAIEmbeddings
 import weaviate
 from weaviate.classes.init import AdditionalConfig, Auth, Timeout
+
+
+class ModelRateLimiter(BaseRateLimiter):
+    """Share a rolling request quota across synchronous and asynchronous callers."""
+
+    def __init__(self, rpm: float, clock: Callable[[], float] = time.monotonic) -> None:
+        if not math.isfinite(rpm) or rpm <= 0:
+            raise ValueError("REQUESTS_PER_MINUTE must be finite and positive.")
+        self.capacity = max(1, int(rpm))
+        self.window = max(60.0, 60.0 / rpm)
+        self.clock = clock
+        self.timestamps: deque[float] = deque()
+        self.lock = Lock()
+
+    def _reserve(self) -> float:
+        with self.lock:
+            now = self.clock()
+            while self.timestamps and self.timestamps[0] + self.window <= now:
+                self.timestamps.popleft()
+            if len(self.timestamps) < self.capacity:
+                self.timestamps.append(now)
+                return 0.0
+            return self.timestamps[0] + self.window - now
+
+    def acquire(self, *, blocking: bool = True) -> bool:
+        while delay := self._reserve():
+            if not blocking:
+                return False
+            time.sleep(delay)
+        return True
+
+    async def aacquire(self, *, blocking: bool = True) -> bool:
+        while delay := self._reserve():
+            if not blocking:
+                return False
+            await asyncio.sleep(delay)
+        return True
+
+
+def help_search_settings() -> tuple[str, float]:
+    load_dotenv()
+    collection = os.getenv("WEAVIATE_COLLECTION", "QuickBasketHelp").strip() or "QuickBasketHelp"
+    return collection, float(os.getenv("MIN_SCORE", "0.6").strip() or "0.6")
+
+
+def checkpoint_database_url() -> str:
+    load_dotenv()
+    return os.getenv("CHECKPOINT_DATABASE_URL", "").strip()
 
 
 def store_today() -> str:
@@ -53,11 +107,7 @@ def get_model() -> BaseChatModel:
     if rpm <= 0:
         raise ValueError(f"REQUESTS_PER_MINUTE must be positive, got: {rpm}")
 
-    rate_limiter = InMemoryRateLimiter(
-        requests_per_second=rpm / 60.0,
-        check_every_n_seconds=0.1,
-        max_bucket_size=max(1, int(rpm)),
-    )
+    rate_limiter = ModelRateLimiter(rpm)
 
     kwargs: dict[str, object] = {
         "max_retries": 3,

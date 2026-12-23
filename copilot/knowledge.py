@@ -171,6 +171,7 @@ class HelpSearch:
         self.embeddings = embeddings
         self.collection = collection
         self.min_score = min_score
+        self._ready = False
 
     def search(self, query: str) -> dict[str, Any]:
         """Search for up to 3 relevant help chunks above `min_score`."""
@@ -179,7 +180,7 @@ class HelpSearch:
             return {"found": False, "results": [], "error": None}
 
         try:
-            if hasattr(self.client, "is_ready") and not self.client.is_ready():
+            if not self._ready and hasattr(self.client, "is_ready") and not self.client.is_ready():
                 return {"found": False, "results": [], "error": "Vector store is not ready."}
 
             query_vec = self.embeddings.embed_query(cleaned)
@@ -189,7 +190,7 @@ class HelpSearch:
             else:
                 from weaviate.classes.query import MetadataQuery
 
-                if not self.client.collections.exists(self.collection):
+                if not self._ready and not self.client.collections.exists(self.collection):
                     return {"found": False, "results": [], "error": None}
 
                 col = self.client.collections.get(self.collection)
@@ -212,6 +213,7 @@ class HelpSearch:
                         }
                     )
 
+            self._ready = True
             raw_results.sort(key=lambda r: r["score"], reverse=True)
             top = raw_results[:3]
             if not top or top[0]["score"] < self.min_score:
@@ -219,4 +221,5 @@ class HelpSearch:
 
             return {"found": True, "results": top, "error": None}
         except Exception as exc:
+            self._ready = False
             return {"found": False, "results": [], "error": str(exc)}

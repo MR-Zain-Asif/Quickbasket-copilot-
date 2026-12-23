@@ -2,6 +2,6 @@
 - [x] SAFE1
 - [x] REF1
 - [x] ORD1
-- [ ] DB1
-- [ ] PERF1
-- [ ] QA1
+- [x] DB1
+- [x] PERF1
+- [x] QA1

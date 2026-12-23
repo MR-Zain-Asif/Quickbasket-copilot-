@@ -77,9 +77,10 @@ class Store:
         data_dir: str | Path = "data",
         today: str | None = None,
         db_path: str | Path | None = None,
+        load_demo_orders: bool = True,
     ) -> None:
         resolved_dir = _resolve_data_dir(data_dir)
-        orders_raw = json.loads((resolved_dir / "orders.json").read_text(encoding="utf-8"))
+        orders_raw = json.loads((resolved_dir / "orders.json").read_text(encoding="utf-8")) if load_demo_orders else []
         products_raw = json.loads((resolved_dir / "products.json").read_text(encoding="utf-8"))
 
         self._products: dict[str, dict[str, Any]] = {
@@ -288,7 +289,7 @@ class Store:
             return {"eligible": False, "amount": 0, "message": "Order has no delivery date."}
 
         try:
-            delivered = datetime.fromisoformat(str(delivered_on_str))
+            delivered = datetime.fromisoformat(str(delivered_on_str).replace("Z", "+00:00"))
         except ValueError:
             return {"eligible": False, "amount": 0, "message": "Invalid delivery date."}
         if delivered.tzinfo:

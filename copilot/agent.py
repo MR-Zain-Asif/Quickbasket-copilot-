@@ -70,6 +70,7 @@ def _build_system_prompt() -> str:
         "- NEVER add any product to the cart that the customer did not explicitly ask for. If a requested item is not found, clearly say it is not available.\n"
         "- When a customer asks to order or add items WITHOUT specifying quantities (e.g. 'make my order milk bulb'), call `propose_cart_items` with those item names so a quantity-selection pop-up opens.\n"
         "- When a customer asks to add multiple items WITH quantities, call `add_multiple_to_cart` in ONE single tool call.\n"
+        "- For a complaint about a rude rider, create a complaint ticket before replying.\n"
         "- Always run `check_refund` before promising or issuing a refund.\n"
         "- NEVER guess or pick an item/SKU or refund reason by yourself. If the customer asks for a refund without specifying which exact item and why, first call `get_order` to show the items in that order and ask them which item they want refunded and the reason BEFORE calling `check_refund`, `request_refund`, or `issue_refund`.\n"
         "- ALWAYS reply in the EXACT same language and script as the customer's latest message: if the customer writes in English or mixed English/Hinglish/Roman Urdu (Latin alphabet), NEVER use Urdu/Arabic script (اردو); reply in clear English (or Roman Urdu only if the whole message is Roman Urdu). Only use Urdu script if the customer wrote in Urdu script. Even if `search_help` returns Roman Urdu or Urdu text, reply in English when the user wrote in English or mixed English.\n"
@@ -466,23 +467,20 @@ def _make_tools(
             if not t_res.get("ok"):
                 return json.dumps({"result": "refused", "message": t_res.get("error", "Ticket failed.")})
             if on_refund_ticket is not None:
-                try:
-                    sb_ord = _find_supabase_order(order_id) or store.get_order(order_id) or {}
-                    on_refund_ticket(
-                        {
-                            "user_id": cid,
-                            "ticket_id": t_res["ticket_id"],
-                            "order_id": str(sb_ord.get("order_id") or sb_ord.get("id") or order_id).upper(),
-                            "customer_name": str(sb_ord.get("customer_name") or sb_ord.get("ship_name") or "Customer"),
-                            "sku": sku.strip().upper(),
-                            "amount": amount,
-                            "reason": reason,
-                            "order_date": str(sb_ord.get("placed_on") or sb_ord.get("created_at") or "-")[:10],
-                            "delivered_at": str(sb_ord.get("delivered_on") or sb_ord.get("delivered_at") or "-")[:10],
-                        }
-                    )
-                except Exception:
-                    pass
+                sb_ord = _find_supabase_order(order_id) or store.get_order(order_id) or {}
+                on_refund_ticket(
+                    {
+                        "user_id": cid,
+                        "ticket_id": t_res["ticket_id"],
+                        "order_id": str(sb_ord.get("order_id") or sb_ord.get("id") or order_id).upper(),
+                        "customer_name": str(sb_ord.get("customer_name") or sb_ord.get("ship_name") or "Customer"),
+                        "sku": sku.strip().upper(),
+                        "amount": amount,
+                        "reason": reason,
+                        "order_date": str(sb_ord.get("placed_on") or sb_ord.get("created_at") or "-")[:10],
+                        "delivered_at": str(sb_ord.get("delivered_on") or sb_ord.get("delivered_at") or "-")[:10],
+                    }
+                )
             return json.dumps(
                 {
                     "result": "ticket",

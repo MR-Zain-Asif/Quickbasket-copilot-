@@ -113,8 +113,7 @@ def build_staff_agent(
             "ordered_qty": int(qty),
             "items": [{"sku": prod["sku"], "name": prod["name"], "requested_qty": int(qty)}],
         }
-        rows.insert(0, entry)
-        save_restocks(rows)
+        save_restocks([entry])
         log_event(log_path, "staff_copilot_restock_requested", level="INFO", restock_id=entry["id"], product=prod["name"], qty=int(qty))
         return json.dumps({"ok": True, "request_id": entry["id"], "product": prod["name"], "qty": int(qty), "status": "pending_ceo"}, ensure_ascii=False)
 
@@ -156,7 +155,7 @@ def build_staff_agent(
             db.refill_product_stock(it["sku"], qty)
             refilled_names.append(it["name"])
         target["status"] = "refilled"
-        save_restocks(rows)
+        save_restocks([target])
         log_event(log_path, "staff_copilot_refilled", level="INFO", restock_id=target["id"], qty=qty)
         return json.dumps({"ok": True, "restock_id": target["id"], "refilled": refilled_names, "qty_added": qty}, ensure_ascii=False)
 

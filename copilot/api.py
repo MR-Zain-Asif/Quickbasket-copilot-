@@ -1,12 +1,15 @@
 """FastAPI backend for QuickBasket Support Copilot using the same guardrails and logs as CLI."""
 
 import difflib
+from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, MutableMapping
 from hashlib import sha256
 import json
 import os
 import re
 import time
 import uuid
+from threading import Lock
 from pathlib import Path
 from typing import Any, Literal
 
@@ -25,7 +28,8 @@ from copilot.agent import (
     reset_cart_picker,
     set_active_user_id,
 )
-from copilot.config import get_embeddings, get_model, get_vector_client
+from copilot.config import get_embeddings, get_model, get_vector_client, help_search_settings
+from copilot.conversations import ApprovalQueue, conversation_storage
 from copilot.knowledge import HelpSearch
 from copilot.logs import log_event, summarize_logs
 from copilot.safety import BLOCKED_REPLY, check_input, is_off_topic, mask_pii
@@ -192,7 +196,15 @@ def create_app(
     desk: TicketDesk | None = None,
 ) -> FastAPI:
     """Create the FastAPI app with isolated state, security headers, rate limit, and full guardrails."""
-    api = FastAPI(title="QuickBasket Support Copilot")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        nonlocal pending_approvals
+        with conversation_storage() as (saver, approvals):
+            state["checkpointer"] = saver
+            pending_approvals = approvals
+            yield
+
+    api = FastAPI(title="QuickBasket Support Copilot", lifespan=lifespan)
     resolved_log = (
         Path("/tmp/logs/copilot.jsonl")
         if os.getenv("VERCEL") and str(log_path) == "logs/copilot.jsonl"
@@ -209,14 +221,15 @@ def create_app(
         "desk": desk,
         "desk_default_mem": store is not None and desk is None,
         "seeded": False,
+        "db_checked": db is not None,
     }
-    pending_approvals: dict[str, dict[str, Any]] = {}
+    pending_approvals: MutableMapping[str, dict[str, Any]] = {}
     rate_buckets: dict[str, list[float]] = {}
 
     def _get_store() -> Store:
         if state["store"] is None:
             db_path = os.getenv("DB_PATH", "db/quickbasket.db").strip() or "db/quickbasket.db"
-            state["store"] = Store(db_path=db_path)
+            state["store"] = Store(db_path=db_path, load_demo_orders=_get_db() is None)
         return state["store"]
 
     def _get_desk() -> TicketDesk:
@@ -229,8 +242,9 @@ def create_app(
         return state["desk"]
 
     def _get_db() -> Any | None:
-        if state["db"] is None:
+        if not state["db_checked"]:
             candidate = SupabaseDB()
+            state["db_checked"] = True
             if candidate.is_configured:
                 state["db"] = candidate
         if state["db"] is not None and not state["seeded"]:
@@ -248,8 +262,7 @@ def create_app(
 
     def _get_search() -> Any:
         if state["search"] is None:
-            collection = os.getenv("WEAVIATE_COLLECTION", "QuickBasketHelp").strip() or "QuickBasketHelp"
-            min_score = float(os.getenv("MIN_SCORE", "0.6").strip() or "0.6")
+            collection, min_score = help_search_settings()
             embeddings = get_embeddings()
 
             class _LazyHelpSearch:
@@ -292,7 +305,7 @@ def create_app(
                 "delivered_at": info.get("delivered_at", "-"),
             },
         )
-        _save_refunds(rows)
+        _save_refunds([rows[0]])
 
     def _get_agent() -> Any:
         if state["agent"] is None:
@@ -301,9 +314,11 @@ def create_app(
                 try:
                     active_search = _get_search()
                 except Exception:
+                    log_event(log_file, "error", level="ERROR", where="help_search_init")
                     active_search = None
             state["agent"] = build_agent(
                 model=_get_model(),
+                checkpointer=state.get("checkpointer"),
                 store=_get_store(),
                 log_path=log_file,
                 db=_get_db(),
@@ -317,6 +332,7 @@ def create_app(
         if state["staff_agent"] is None:
             state["staff_agent"] = build_staff_agent(
                 model=_get_model(),
+                checkpointer=state.get("checkpointer"),
                 db=_get_db(),
                 load_restocks=_load_restocks,
                 save_restocks=_save_restocks,
@@ -349,7 +365,8 @@ def create_app(
 
     def _conversation(request: Request, user: dict[str, Any] | None, thread_id: str) -> str:
         owner = user["id"] if user else request.state.guest
-        return sha256(json.dumps([bool(user), owner, thread_id]).encode()).hexdigest()
+        scope = "staff" if request.url.path.startswith("/staff/") else "customer"
+        return sha256(json.dumps([scope, bool(user), owner, thread_id]).encode()).hexdigest()
 
     def _require_staff(request: Request) -> dict[str, Any]:
         user = _require_user(request)
@@ -366,58 +383,49 @@ def create_app(
     restock_file = log_file.parent / "restock_requests.json"
     refund_file = log_file.parent / "refund_requests.json"
 
-    def _load_restocks() -> list[dict[str, Any]]:
-        active_db = _get_db()
-        if active_db is not None and hasattr(active_db, "load_portal_records") and getattr(active_db, "secret_key", ""):
-            try:
-                return active_db.load_portal_records("RESTOCK")
-            except Exception:
-                pass
-        if not restock_file.exists():
-            return []
-        try:
-            return json.loads(restock_file.read_text(encoding="utf-8"))
-        except Exception:
-            return []
+    portal_lock = Lock()
 
-    def _save_restocks(rows: list[dict[str, Any]]) -> None:
-        active_db = _get_db()
-        if active_db is not None and hasattr(active_db, "save_portal_records") and getattr(active_db, "secret_key", ""):
-            try:
-                active_db.save_portal_records("RESTOCK", rows)
+    def _load_records(kind: str, path: Path) -> list[dict[str, Any]]:
+        database = _get_db()
+        try:
+            if hasattr(database, "load_portal_records"):
+                return database.load_portal_records(kind)
+            return json.loads(path.read_text()) if path.exists() else []
+        except (SupabaseError, ValueError, OSError) as exc:
+            raise HTTPException(status_code=503, detail="Portal records unavailable.") from exc
+
+    def _save_records(kind: str, path: Path, records: list[dict[str, Any]]) -> None:
+        database = _get_db()
+        try:
+            if hasattr(database, "save_portal_records"):
+                database.save_portal_records(kind, records)
                 return
-            except Exception:
-                pass
-        restock_file.parent.mkdir(parents=True, exist_ok=True)
-        restock_file.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+            with portal_lock:
+                changed = {record["id"] for record in records}
+                merged = records + [r for r in _load_records(kind, path) if r["id"] not in changed]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                temporary = path.with_suffix(".tmp")
+                temporary.write_text(json.dumps(merged))
+                temporary.replace(path)
+        except (OSError, SupabaseError) as exc:
+            raise HTTPException(status_code=503, detail="Portal record could not be saved.") from exc
+
+    def _load_restocks() -> list[dict[str, Any]]:
+        return _load_records("RESTOCK", restock_file)
 
     def _load_refunds() -> list[dict[str, Any]]:
-        active_db = _get_db()
-        if active_db is not None and hasattr(active_db, "load_portal_records") and getattr(active_db, "secret_key", ""):
-            try:
-                return active_db.load_portal_records("REFUND")
-            except Exception:
-                pass
-        if not refund_file.exists():
-            return []
-        try:
-            return json.loads(refund_file.read_text(encoding="utf-8"))
-        except Exception:
-            return []
+        return _load_records("REFUND", refund_file)
 
-    def _save_refunds(rows: list[dict[str, Any]]) -> None:
-        active_db = _get_db()
-        if active_db is not None and hasattr(active_db, "save_portal_records") and getattr(active_db, "secret_key", ""):
-            try:
-                active_db.save_portal_records("REFUND", rows)
-                return
-            except Exception:
-                pass
-        refund_file.parent.mkdir(parents=True, exist_ok=True)
-        refund_file.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+    def _save_restocks(records: list[dict[str, Any]]) -> None:
+        _save_records("RESTOCK", restock_file, records)
+
+    def _save_refunds(records: list[dict[str, Any]]) -> None:
+        _save_records("REFUND", refund_file, records)
 
     def _check_supabase_order_refund(sb_order: dict[str, Any], sku: str, reason: str) -> dict[str, Any]:
-        return _get_store().check_live_refund(sb_order, sku, reason, _get_db().get_product(sku) or {})
+        return _get_store().check_live_refund(
+            sb_order, sku, reason, _get_db().get_product(sku) or {}, today=_get_store()._today
+        )
 
     def _check_rate_limit(request: Request) -> None:
         if rate_limit <= 0:
@@ -444,7 +452,7 @@ def create_app(
                 response.set_cookie("qb_guest", request.state.guest, httponly=True, samesite="strict",
                                     secure=request.url.scheme == "https")
             log_event(log_file, "chat_timing", level="INFO", route=request.url.path,
-                      ms=round((time.perf_counter() - started) * 1000), status=response.status_code)
+                      ms=round((time.perf_counter() - started) * 1000), status=response.status_code, **getattr(request.state, "timings", {}))
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -696,11 +704,17 @@ def create_app(
     def chat(req: ChatRequest, request: Request) -> dict[str, Any]:
         _check_rate_limit(request)
         thread_id = req.thread_id or uuid.uuid4().hex[:8]
+        started = time.perf_counter()
         user = _optional_user(request)
+        authenticated = time.perf_counter()
         key = _conversation(request, user, thread_id)
         if not check_input(req.message) and not is_off_topic(req.message):
             _maybe_handover(mask_pii(req.message), user)
         fast = _try_fast_user_action(req.message, user, _get_db())
+        routed = time.perf_counter()
+        request.state.timings = {"auth_ms": round((authenticated - started) * 1000),
+                                 "routing_ms": round((routed - authenticated) * 1000),
+                                 "chat_route": "fast" if fast is not None else "agent"}
         if fast is not None:
             return _fast_result(req.message, thread_id, fast)
         agent = _get_agent()
@@ -708,7 +722,9 @@ def create_app(
         tok = set_active_user_id(user["id"] if user else None)
         ptok = init_cart_picker()
         try:
+            calling = time.perf_counter()
             result = agent.invoke({"messages": [{"role": "user", "content": req.message}]}, config=cfg)
+            request.state.timings["agent_ms"] = round((time.perf_counter() - calling) * 1000)
             cart_picker = get_cart_picker()
         except Exception as exc:
             log_event(
@@ -782,6 +798,8 @@ def create_app(
     @api.get("/pending")
     def pending(request: Request) -> dict[str, list[dict[str, Any]]]:
         _require_staff(request)
+        if isinstance(pending_approvals, ApprovalQueue):
+            return {"pending": pending_approvals.entries()}
         return {"pending": list(pending_approvals.values())}
 
     @api.post("/approve")
@@ -839,8 +857,11 @@ def create_app(
         return result.model_dump()
 
     @api.get("/orders/{order_id}")
-    def get_order_endpoint(order_id: str) -> dict[str, Any]:
+    def get_order_endpoint(order_id: str, request: Request) -> dict[str, Any]:
         order = _get_store().get_order(order_id)
+        if order is None and _get_db() is not None:
+            user = _require_user(request)
+            order = _get_db().get_user_order(user["id"], order_id)
         if order is None:
             raise HTTPException(status_code=404, detail="Order not found.")
         return order
@@ -850,7 +871,12 @@ def create_app(
         return {"products": _get_store().find_products(q)}
 
     @api.post("/refund-check")
-    def refund_check_endpoint(req: RefundCheckRequest) -> dict[str, Any]:
+    def refund_check_endpoint(req: RefundCheckRequest, request: Request) -> dict[str, Any]:
+        if not _get_store().get_order(req.order_id) and _get_db() is not None:
+            user = _require_user(request)
+            order = _get_db().get_user_order(user["id"], req.order_id)
+            if order:
+                return _check_supabase_order_refund(order, req.sku, req.reason)
         return _get_store().check_refund(req.order_id, req.sku, req.reason)
 
     @api.get("/tickets")
@@ -1135,7 +1161,7 @@ def create_app(
             "status": "pending_ceo",
         }
         refunds.insert(0, ref_entry)
-        _save_refunds(refunds)
+        _save_refunds([ref_entry])
         log_event(
             log_file,
             "refund_request",
@@ -1214,7 +1240,7 @@ def create_app(
                 active_db.refill_product_stock(it["sku"], qty)
                 names.append(it["name"])
             target["status"] = "refilled"
-            _save_restocks(rows)
+            _save_restocks([target])
             return {"reply": f"Refilled **{', '.join(names)}** (+{qty} units each) into store stock!", "tool_steps": ["using refill_arrived_stock"], "updated": True}
 
         # Quick restock pattern: "blender, 120" or "order 120 blender" or "restock blender 120"
@@ -1235,8 +1261,7 @@ def create_app(
                         "ordered_qty": qty,
                         "items": [{"sku": prod["sku"], "name": prod["name"], "requested_qty": qty}],
                     }
-                    rows.insert(0, entry)
-                    _save_restocks(rows)
+                    _save_restocks([entry])
                     log_event(log_file, "staff_copilot_restock_requested", level="INFO", restock_id=entry["id"], product=prod["name"], qty=qty)
                     return {
                         "reply": f"Restock request **{entry['id']}** for **{qty} x {prod['name']}** has been sent to the CEO!",
@@ -1302,13 +1327,17 @@ def create_app(
                 order = _get_db().get_user_order(target["user_id"], oid) if target.get("user_id") else None
                 if not order:
                     raise HTTPException(status_code=409, detail="Order unavailable.")
-                issued = store.issue_live_refund(order, sku, reason, _get_db().get_product(sku) or {}, target["amount"])
+                product = _get_db().get_product(sku) or {}
+                check = store.check_live_refund(order, sku, reason, product, today=store._today)
+                if not check["eligible"] or check["amount"] != target["amount"]:
+                    raise HTTPException(status_code=409, detail="Refund eligibility changed.")
+                issued = store._record_refund(oid.upper(), sku, reason, target["amount"])
             if not issued["ok"]:
                 raise HTTPException(status_code=409, detail=issued["error"])
             target["payment_id"] = issued["refund_id"]
         target["reviewer_id"] = reviewer["id"]
         target["status"] = "approved" if req.decision == "approve" else "rejected"
-        _save_refunds(rows)
+        _save_refunds([target])
         if target.get("ticket_id"):
             if req.decision == "approve":
                 _get_desk().reply(target["ticket_id"], f"Refund approved by Admin (Rs {target.get('amount', 0)}).")
@@ -1417,8 +1446,7 @@ def create_app(
         }
         if not entry["items"]:
             raise HTTPException(status_code=400, detail="No valid items provided.")
-        rows.insert(0, entry)
-        _save_restocks(rows)
+        _save_restocks([entry])
         log_event(log_file, "restock_requested", level="INFO", restock_id=entry["id"], count=len(entry["items"]))
         return {"ok": True, "request": entry}
 
@@ -1433,7 +1461,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="Restock request not found.")
         target["status"] = "ordered_arrived"
         target["ordered_qty"] = int(req.qty)
-        _save_restocks(rows)
+        _save_restocks([target])
         log_event(log_file, "restock_ordered_by_ceo", level="INFO", restock_id=req_id, qty=req.qty)
         return {"ok": True, "request": target}
 
@@ -1450,7 +1478,7 @@ def create_app(
         for it in target["items"]:
             _get_db().refill_product_stock(it["sku"], qty)
         target["status"] = "refilled"
-        _save_restocks(rows)
+        _save_restocks([target])
         log_event(log_file, "restock_refilled", level="INFO", restock_id=req_id, qty=qty)
         return {"ok": True, "request": target}
 
