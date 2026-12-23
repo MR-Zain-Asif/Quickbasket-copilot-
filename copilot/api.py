@@ -1,6 +1,5 @@
 """FastAPI backend for QuickBasket Support Copilot using the same guardrails and logs as CLI."""
 
-import difflib
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator, MutableMapping
 from hashlib import sha256
@@ -521,143 +520,35 @@ def create_app(
                 )
             return {"reply": reply, "tool_steps": ["using view_cart"], "cart_picker": [], "cart_updated": False, "order_placed": False}
 
-        if re.search(r"\b(?:add|put|cart|order|buy|mangwa|daal|dal|karo)\b", low) and re.search(r"\b\d+\b", low) and not re.search(r"\b(?:refund|return|cancel|track|status|remove|delete)\b", low):
-            cleaned = re.sub(r"\b(?:to\s+my\s+cart|to\s+cart|in\s+cart|into\s+cart|please|pls|all\s+of\s+this|add\s+to\s+cart|make\s+my\s+order|add|put|buy|order|karo|aur|and|mere|cart\s+mein)\b", ",", low)
-            pairs = re.findall(r"(\d+)\s+([a-z][a-z0-9\s]{1,35}?)(?=,|$|\band\b|\d)", cleaned)
-            if pairs:
-                added_lines: list[str] = []
-                errors: list[str] = []
-                last_cart: dict[str, Any] | None = None
-                for qty_s, raw_name in pairs:
-                    name_q = raw_name.strip(" .,-")
-                    if not name_q:
-                        continue
-                    qty = int(qty_s)
-                    matches = active_db.list_products(query=name_q)
-                    if not matches:
-                        errors.append(f"'{name_q}' not found")
-                        continue
-                    prod = matches[0]
-                    try:
-                        last_cart = active_db.add_to_cart(uid, prod["sku"], qty)
-                        added_lines.append(f"- {prod['name']} x{qty} (Rs {int(prod['price']) * qty:,})")
-                    except Exception as exc:
-                        errors.append(f"{prod['name']}: {exc}")
-                if added_lines or errors:
-                    parts = []
-                    if added_lines:
-                        parts.append("Added to your cart:\n" + "\n".join(added_lines))
-                    if errors:
-                        parts.append("Could not add: " + "; ".join(errors))
-                    if last_cart:
-                        parts.append(f"\nSubtotal: Rs {last_cart['subtotal']:,} | Delivery Fee: Rs {last_cart['delivery_fee']:,} | **Total: Rs {last_cart['total']:,}**")
-                    return {
-                        "reply": "\n".join(parts),
-                        "tool_steps": ["using add_to_cart"],
-                        "cart_picker": [],
-                        "cart_updated": bool(added_lines),
-                        "order_placed": False,
-                    }
-
-        if re.match(r"^(?:i\s+want\s+to\s+(?:order|buy)|want\s+to\s+(?:order|buy)|need\s+(?:to\s+)?(?:order|buy)|make\s+my\s+order|place\s+my\s+order|order|buy)(?:\s+(.*))?$", low) and not re.search(r"\b\d+\b", low):
-            cleaned = re.sub(r"^(?:i\s+want\s+to\s+(?:order|buy)|want\s+to\s+(?:order|buy)|need\s+(?:to\s+)?(?:order|buy)|make\s+my\s+order|place\s+my\s+order|order|buy)\s*", "", low).strip()
-            parts = [p.strip() for p in re.split(r",|\band\b|\baur\b", cleaned) if p.strip()]
-            picker: list[dict[str, Any]] = []
-            seen: set[str] = set()
-            not_found: list[str] = []
-            all_prods = active_db.list_products()
-            if not parts:
-                for m in all_prods:
-                    if int(m.get("stock", 0)) > 0 and len(picker) < 8:
-                        picker.append({
-                            "sku": m["sku"],
-                            "name": m["name"],
-                            "price": int(m["price"]),
-                            "stock": int(m["stock"]),
-                            "category": m.get("category", "grocery"),
-                            "is_fresh": bool(m.get("is_fresh", False)),
-                            "suggested_qty": 0,
-                        })
-            else:
-                def _add_match(prod: dict[str, Any]) -> None:
-                    if prod["sku"] not in seen:
-                        if int(prod.get("stock", 0)) > 0:
-                            seen.add(prod["sku"])
-                            picker.append({
-                                "sku": prod["sku"],
-                                "name": prod["name"],
-                                "price": int(prod["price"]),
-                                "stock": int(prod["stock"]),
-                                "category": prod.get("category", "grocery"),
-                                "is_fresh": bool(prod.get("is_fresh", False)),
-                                "suggested_qty": 1,
-                            })
-                        elif prod["name"] not in not_found:
-                            not_found.append(f"{prod['name']} (out of stock)")
-
-                all_prods_cache: list[dict[str, Any]] | None = None
-
-                def _fuzzy_match(term: str) -> list[dict[str, Any]]:
-                    nonlocal all_prods_cache
-                    if all_prods_cache is None:
-                        all_prods_cache = active_db.list_products()
-                    word_map: dict[str, list[dict[str, Any]]] = {}
-                    for p in all_prods_cache:
-                        for w in re.findall(r"[a-z0-9]+", str(p.get("name", "")).lower()):
-                            if len(w) >= 3:
-                                word_map.setdefault(w, []).append(p)
-                    close = difflib.get_close_matches(term.lower(), list(word_map.keys()), n=1, cutoff=0.6)
-                    return word_map[close[0]] if close else []
-
-                for part in parts:
-                    matches = active_db.list_products(query=part)
-                    if not matches and " " not in part:
-                        matches = _fuzzy_match(part)
-                    if matches:
-                        for m in matches[:3]:
-                            _add_match(m)
-                    else:
-                        # Handle space-separated items like "rice blender steam iron power bank"
-                        words = part.split()
-                        matched_any = False
-                        i = 0
-                        while i < len(words):
-                            found_here = False
-                            if i + 1 < len(words):
-                                two = f"{words[i]} {words[i + 1]}"
-                                m2 = active_db.list_products(query=two)
-                                if m2:
-                                    for m in m2[:2]:
-                                        _add_match(m)
-                                    i += 2
-                                    found_here = True
-                                    matched_any = True
-                            if not found_here:
-                                m1 = active_db.list_products(query=words[i])
-                                if not m1 and len(words[i]) >= 3:
-                                    m1 = _fuzzy_match(words[i])
-                                if m1:
-                                    for m in m1[:2]:
-                                        _add_match(m)
-                                    matched_any = True
-                                else:
-                                    not_found.append(words[i])
-                                i += 1
-                        if not matched_any and part not in not_found:
-                            not_found.append(part)
-            if picker or not_found:
-                msg_parts = []
-                if picker:
-                    msg_parts.append("Please select your quantities in the pop-up and click **OK — Add to Cart**.")
-                if not_found:
-                    msg_parts.append(f"Currently unavailable: {', '.join(not_found)}.")
-                return {
-                    "reply": " ".join(msg_parts),
-                    "tool_steps": ["using propose_cart_items"],
-                    "cart_picker": picker,
-                    "cart_updated": False,
-                    "order_placed": False,
-                }
+        shopping = re.match(
+            r"^(?:make\s+my\s+order|add|put|buy|i\s+want\s+to\s+(?:buy|order))\b", low
+        )
+        if shopping:
+            requested = low[shopping.end():]
+            requested = re.sub(r"\b(?:add this|add|please|to my cart|to cart|in my cart)\b", "", requested)
+            catalog = active_db.list_products()
+            picker = []
+            unavailable = []
+            seen = set()
+            for part in re.split(r",|\band\b|\baur\b", requested):
+                quantity = re.match(r"\s*(\d{1,6})\s+", part)
+                words = re.findall(r"[a-z0-9]+", part[quantity.end():] if quantity else part)
+                terms = {"milk" if word == "mlik" else word for word in words}
+                matches = [product for product in catalog if terms and terms <= set(re.findall(
+                    r"[a-z0-9]+", f"{product['name']} {product['sku']}".lower()
+                )) and int(product.get("stock", 0)) > 0]
+                if not matches and terms:
+                    unavailable.append(" ".join(words))
+                for product in matches:
+                    if product["sku"] not in seen:
+                        seen.add(product["sku"])
+                        qty = int(quantity[1]) if quantity else 1
+                        picker.append({**product, "suggested_qty": min(qty, int(product["stock"])) if len(matches) == 1 else 0})
+            reply = "Review your items and quantities, then confirm to add them." if picker else "Which products should I look up?"
+            if unavailable:
+                reply += " No in-stock match for " + ", ".join(unavailable) + "."
+            return {"reply": reply, "tool_steps": ["using propose_cart_items"], "cart_picker": picker,
+                    "cart_updated": False, "order_placed": False}
 
         if not re.search(r"\bqb[-\s]?[a-z0-9]{4,8}\b", low) and re.search(r"\b(?:track\s+my\s+orders?|show\s+my\s+orders?|mere\s+orders?)\b|(?<!make\s)(?<!place\s)(?<!create\s)\bmy\s+orders?\b", low):
             orders = active_db.list_user_orders(uid)

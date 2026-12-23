@@ -243,6 +243,9 @@
     }
     .picker-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
     .picker-row:last-child { border-bottom: none; }
+    #pickerModal .modal-card { animation:card-enter .3s ease both; }
+    #pickerModal .picker-row { padding:14px 0; }
+    #pickerModal .qty-input { min-height:42px; }
 
     /* QuickBasket white visual system */
     :root {
@@ -1307,17 +1310,17 @@
     btn.disabled = true;
     try {
       const calls = [];
-      pickerItems.forEach((it, idx) => {
-        const q = parseInt(document.getElementById('pick-qty-' + idx).value || '0', 10);
-        if (q > 0) {
-          calls.push(apiFetch('/cart/add', { method: 'POST', body: JSON.stringify({ sku: it.sku, qty: q }) }));
-        }
-      });
-      if (calls.length) {
-        await Promise.all(calls);
-        await loadCart();
-        showToast('Items added to your cart!');
+      for (const [idx, it] of pickerItems.entries()) {
+        const input = document.getElementById('pick-qty-' + idx);
+        if (!input.reportValidity()) return;
+        const qty = Number(input.value);
+        if (qty > 0) calls.push({ input, sku: it.sku, qty });
       }
+      for (const { input, sku, qty } of calls) {
+        await apiFetch('/cart/add', { method: 'POST', body: JSON.stringify({ sku, qty }) });
+        input.value = '0';
+      }
+      if (calls.length) showToast('Items added to your cart!');
       closePicker();
       showPanel('cart', document.querySelector('[data-panel=cart]'));
     } catch (err) {
@@ -1419,8 +1422,7 @@
       if (data.cart_picker && data.cart_picker.length) {
         openPicker(data.cart_picker);
       } else if (data.cart_updated) {
-        appendMsg('bot', 'Redirecting to My Cart in 3 seconds...');
-        setTimeout(() => showPanel('cart', document.querySelector('[data-panel=cart]')), 3000);
+        showPanel('cart', document.querySelector('[data-panel=cart]'));
       }
     } catch (err) {
       removeThinking();
