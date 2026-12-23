@@ -105,6 +105,12 @@ def test_UIA11_copilot_old_chats_window(tmp_path: Path) -> None:
     html = _html(tmp_path)
     assert 'id="chatHistoryPane"' in html
     assert 'id="chatHistoryList"' in html
+    assert 'id="chatHistorySearch"' in html
+    assert 'class="copilot-shell"' in html
+    assert 'class="cp-starters"' in html
+    assert "cp-tools-details" in html
+    assert "cp-copy-btn" in html
+    assert '<textarea id="chatInput"' in html
     assert "function startNewChat(" in html
     assert "function loadChatThread(" in html
     assert "function deleteChatThread(" in html
