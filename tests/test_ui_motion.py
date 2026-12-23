@@ -91,3 +91,11 @@ def test_UIA9_all_product_images_present_and_nonempty(tmp_path: Path) -> None:
         img = img_dir / f"{p['sku']}.jpg"
         assert img.exists(), f"Missing image for {p['sku']}"
         assert img.stat().st_size > 10_000, f"Image too small for {p['sku']}"
+
+
+def test_UIA10_product_detail_modal_and_descriptions(tmp_path: Path) -> None:
+    html = _html(tmp_path)
+    assert 'id="productDetailModal"' in html
+    assert "function openProductDetail(" in html
+    assert "PRODUCT_DETAILS" in html
+    assert "F-101" in html and "E-405" in html

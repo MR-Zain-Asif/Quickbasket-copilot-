@@ -286,7 +286,27 @@
     .toast { position: fixed; bottom: 22px; right: 22px; display: flex; align-items: center; gap: 10px; background: var(--text); color: #ffffff; padding: 12px 18px; border-radius: 12px; font-size: 0.88rem; font-weight: 600; box-shadow: var(--shadow-lg); z-index: 999; transform: translateY(16px); opacity: 0; pointer-events: none; transition: transform 0.3s var(--ease), opacity 0.25s; }
     .toast.show { transform: none; opacity: 1; }
     .modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(4px); display: grid; place-items: center; padding: 20px; z-index: 1000; animation: qb-fade 0.2s ease both; }
-    .modal-card { width: 100%; max-width: 500px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 24px; box-shadow: var(--shadow-lg); max-height: 85vh; overflow-y: auto; animation: qb-pop 0.25s var(--ease) both; }
+    .modal-card { width: 100%; max-width: 500px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 24px; box-shadow: var(--shadow-lg); max-height: 85vh; overflow-y: auto; animation: qb-pop 0.28s var(--ease) both; }
+    .modal-card.wide { max-width: 720px; padding: 0; overflow: hidden; }
+    .detail-grid { display: grid; grid-template-columns: 1fr 1.15fr; }
+    .detail-media { position: relative; background: var(--surface-alt); min-height: 290px; overflow: hidden; }
+    .detail-media img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.6s var(--ease); }
+    .detail-media:hover img { transform: scale(1.04); }
+    .detail-body { padding: 24px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; max-height: 82vh; }
+    .detail-close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: #ffffff; color: var(--text); font-size: 1.1rem; font-weight: 700; cursor: pointer; display: grid; place-items: center; z-index: 2; transition: background 0.15s, transform 0.15s; }
+    .detail-close:hover { background: var(--surface-alt); transform: scale(1.06); }
+    .detail-specs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .detail-spec { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+    .detail-spec small { display: block; font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+    .detail-spec strong { font-size: 0.84rem; color: var(--text); }
+    .detail-desc { font-size: 0.88rem; color: #334155; line-height: 1.55; margin: 0; }
+    .detail-note { font-size: 0.78rem; color: var(--muted); background: var(--brand-soft); border: 1px solid var(--brand-border); padding: 8px 10px; border-radius: 9px; }
+    .prod-title { font-weight: 700; font-size: 0.96rem; line-height: 1.3; cursor: pointer; transition: color 0.15s; }
+    .prod-title:hover { color: var(--brand-dark); }
+    .prod-visual { cursor: pointer; }
+    .prod-quick { position: absolute; bottom: 8px; right: 8px; background: rgba(15, 23, 42, 0.78); color: #ffffff; padding: 3px 9px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; opacity: 0; transform: translateY(4px); transition: opacity 0.2s, transform 0.2s var(--ease); }
+    .prod-card:hover .prod-quick { opacity: 1; transform: none; }
+    @media (max-width: 680px) { .detail-grid { grid-template-columns: 1fr; } .detail-media { min-height: 200px; max-height: 230px; } }
     .picker-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
     .picker-row:last-child { border-bottom: none; }
     .success-ring { width: 52px; height: 52px; border-radius: 50%; background: var(--brand-soft); color: var(--brand-dark); border: 1px solid var(--brand-border); display: grid; place-items: center; margin: 0 auto 14px; font-size: 1.4rem; font-weight: 800; }
@@ -749,6 +769,39 @@
     </div>
   </div>
 
+  <!-- PRODUCT DETAILS MODAL -->
+  <div id="productDetailModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeProductDetail()">
+    <div class="modal-card wide" style="position:relative;">
+      <button type="button" class="detail-close" aria-label="Close product details" onclick="closeProductDetail()">&times;</button>
+      <div class="detail-grid">
+        <div class="detail-media">
+          <img id="detailImg" src="" alt="" />
+          <span class="prod-cat-chip" id="detailCat" style="top:12px;left:12px;"></span>
+        </div>
+        <div class="detail-body">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-right:28px;">
+            <span class="badge stock" id="detailSku"></span>
+            <span class="badge fresh hidden" id="detailFresh">15-Min Fresh</span>
+            <span class="badge" id="detailStockBadge"></span>
+          </div>
+          <h2 id="detailName" style="margin:0;font-size:1.3rem;"></h2>
+          <div id="detailPrice" style="font-size:1.35rem;font-weight:800;color:var(--brand-dark);"></div>
+          <p class="detail-desc" id="detailDesc"></p>
+          <div class="detail-specs" id="detailSpecs"></div>
+          <div class="detail-note" id="detailPolicy"></div>
+          <div class="qty-row" style="margin-top:auto;padding-top:8px;">
+            <div class="stepper">
+              <button type="button" id="detailMinus" onclick="stepDetailQty(-1)">-</button>
+              <input type="number" id="detailQty" value="1" min="1" max="25" />
+              <button type="button" id="detailPlus" onclick="stepDetailQty(1)">+</button>
+            </div>
+            <button type="button" class="btn" style="flex:1;" id="detailAddBtn" onclick="addFromDetail(this)">Add to Cart</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- REFUND APPROVED NOTIFICATION MODAL -->
   <div id="refundNoticeModal" class="modal-backdrop hidden">
     <div class="modal-card" style="text-align:center;">
@@ -767,6 +820,30 @@
   let currentUser = null;
   let pickerItems = [];
   let cartSkus = new Set();
+  let storeProductsMap = {};
+  let activeDetailSku = null;
+  const PRODUCT_DETAILS = {
+    'F-101': { desc: 'Naturally sweet, ripe Cavendish bananas hand-picked for daily snacking, smoothies, and breakfast bowls.', pack: '1 Dozen (12 pcs)', origin: 'Sindh Farms, Pakistan', storage: 'Room temp; refrigerate once ripe', shelf: '3–5 days fresh' },
+    'F-102': { desc: 'Farm-fresh full-cream pasteurized cow milk with rich natural taste, ideal for tea, coffee, cereal, and desserts.', pack: '1 Litre Carton', origin: 'Local Dairy Cooperative', storage: 'Keep refrigerated at 2–4°C', shelf: '3 days chilled' },
+    'F-103': { desc: 'Soft, freshly baked large white sandwich bread loaf with a tender crumb, perfect for toast and school lunches.', pack: 'Large Loaf (~750 g)', origin: 'QuickBasket Bakery', storage: 'Cool, dry place; seal bag', shelf: '4–5 days' },
+    'F-104': { desc: 'Firm, vine-ripened red tomatoes packed with natural juiciness for curries, salads, sauces, and daily cooking.', pack: '1 kg Pack', origin: 'Local Farms', storage: 'Cool dry basket or fridge', shelf: '4–6 days' },
+    'F-105': { desc: 'Thick, creamy plain natural yogurt made from pure milk with live cultures for raita, lassi, and cooking.', pack: '1 kg Tub', origin: 'Local Dairy', storage: 'Refrigerate at 2–4°C', shelf: '5–7 days' },
+    'F-106': { desc: 'Grade-A farm-fresh brown/white eggs rich in protein, carefully packed in a protective 12-egg tray.', pack: '1 Dozen (12 Eggs)', origin: 'Controlled Poultry Farm', storage: 'Refrigerate for best freshness', shelf: '14–21 days' },
+    'G-201': { desc: 'Aged extra-long grain Pakistani Basmati rice with fragrant aroma and non-sticky fluffy grains for biryani and pulao.', pack: '5 kg Bag', origin: 'Punjab, Pakistan', storage: 'Airtight container, dry place', shelf: '12 months' },
+    'G-202': { desc: 'Triple-refined, cholesterol-free pure vegetable cooking oil with light texture for everyday frying and sautéing.', pack: '5 Litres Bottle', origin: 'Refined Food Grade', storage: 'Cool place away from sunlight', shelf: '12 months' },
+    'G-203': { desc: 'Fine-grain pure white refined cane sugar that dissolves quickly in tea, coffee, baking, and desserts.', pack: '2 kg Pack', origin: 'Local Sugar Mills', storage: 'Dry airtight jar', shelf: '24 months' },
+    'G-204': { desc: 'Rich, full-bodied black tea blend crafted for strong, aromatic Pakistani doodh patti and breakfast chai.', pack: '950 g Pack', origin: 'Imported Tea Blend', storage: 'Airtight tin, dry place', shelf: '18 months' },
+    'G-205': { desc: 'Cleaned, split Bengal gram (Chana Daal) sorted for uniform cooking, high fiber, and plant protein.', pack: '1 kg Pack', origin: 'Punjab Farms', storage: 'Cool dry airtight container', shelf: '12 months' },
+    'G-206': { desc: 'Crispy golden tea-time biscuits baked with real butter and wheat flour in a convenient family sharing pack.', pack: 'Family Pack', origin: 'QuickBasket Pantry', storage: 'Reseal after opening', shelf: '6 months' },
+    'H-301': { desc: 'High-efficiency stain-fighting laundry washing powder safe for both machine and hand wash with fresh linen scent.', pack: '2 kg Pouch', origin: 'Home Care Line', storage: 'Keep dry and sealed', shelf: '24 months' },
+    'H-302': { desc: 'Concentrated lime-fresh dishwashing liquid that cuts tough grease effortlessly while staying gentle on hands.', pack: '1 Litre Bottle', origin: 'Home Care Line', storage: 'Room temperature', shelf: '24 months' },
+    'H-303': { desc: 'Ultra-soft 2-ply absorbent facial tissues in a value 5-box bundle for home, office, and car use.', pack: 'Pack of 5 Boxes', origin: 'Paper Hygiene', storage: 'Dry place', shelf: 'Non-perishable' },
+    'E-401': { desc: '1.8L brushed stainless steel cordless electric kettle with 1500W rapid boil, auto shut-off, and boil-dry protection.', pack: '1.8 L / 1500 W', origin: '220–240V AC', storage: '1-Year Brand Warranty', shelf: '7-day return eligible' },
+    'E-402': { desc: '2200W ceramic-soleplate steam iron with vertical steam burst, anti-drip control, and precision temperature dial.', pack: '2200 W Ceramic', origin: '220–240V AC', storage: '1-Year Brand Warranty', shelf: '7-day return eligible' },
+    'E-403': { desc: 'Heavy-duty 1.5L glass-jar countertop blender with stainless steel blades, 3 speeds + pulse for smoothies and spices.', pack: '1.5 L / 600 W', origin: '220–240V AC', storage: '1-Year Brand Warranty', shelf: '7-day return eligible' },
+    'E-404': { desc: 'Energy-saving 12W cool daylight LED bulbs (6500K) delivering 1200 lumens brightness with up to 85% power savings.', pack: 'Pack of 4 (12W)', origin: '220–240V / B22-E27', storage: '25,000 hrs rated life', shelf: '7-day return eligible' },
+    'E-405': { desc: 'Slim 20,000mAh dual-output fast-charging power bank with USB-C & USB-A ports and LED battery indicator.', pack: '20,000 mAh / 22.5W', origin: 'Li-Polymer Cell', storage: 'Overcharge protection', shelf: '7-day return eligible' },
+  };
   let chatThreadId = sessionStorage.getItem('qb_thread') || ('thr_' + Math.random().toString(36).slice(2, 10));
   sessionStorage.setItem('qb_thread', chatThreadId);
 
@@ -1142,6 +1219,8 @@
         household: '/images/H-301.jpg',
         electronics: '/images/E-401.jpg',
       };
+      storeProductsMap = {};
+      prods.forEach(p => { storeProductsMap[p.sku] = p; });
       grid.innerHTML = prods.map((p, idx) => {
         const stock = Number(p.stock ?? (p.in_stock ? 25 : 0));
         const out = stock <= 0;
@@ -1150,12 +1229,13 @@
         const fallbackUrl = catFallback[cat] || catFallback.grocery;
         return `
           <div class="prod-card${animateIn ? ' enter' : ''}" style="--i:${Math.min(idx, 16)}">
-            <div class="prod-visual">
+            <div class="prod-visual" onclick="openProductDetail('${esc(p.sku)}')">
               <img src="${skuUrl}" alt="${esc(p.name)}" loading="lazy" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${fallbackUrl}';}else{this.style.display='none';}" />
               <span class="prod-cat-chip">${esc(cat)}</span>
               ${p.is_fresh ? '<span class="prod-fresh-chip">15-Min Fresh</span>' : ''}
+              <span class="prod-quick">View details</span>
             </div>
-            <div style="font-weight:700;font-size:0.96rem;line-height:1.3;">${esc(p.name)}</div>
+            <div class="prod-title" onclick="openProductDetail('${esc(p.sku)}')">${esc(p.name)}</div>
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <div class="prod-price">Rs ${Number(p.price).toLocaleString()}</div>
               <span class="badge ${out ? 'out' : 'stock'}">${out ? 'Out of stock' : stock + ' left'}</span>
@@ -1181,6 +1261,80 @@
     const cur = parseInt(el.value || '1', 10) || 1;
     el.value = Math.max(1, Math.min(maxStock, cur + delta));
   }
+
+  function openProductDetail(sku) {
+    const p = storeProductsMap[sku];
+    if (!p) return;
+    activeDetailSku = sku;
+    const stock = Number(p.stock ?? (p.in_stock ? 25 : 0));
+    const out = stock <= 0;
+    const cat = String(p.category || 'grocery').toLowerCase();
+    const catFallback = { fresh: '/images/F-101.jpg', grocery: '/images/G-201.jpg', household: '/images/H-301.jpg', electronics: '/images/E-401.jpg' };
+    const info = PRODUCT_DETAILS[sku] || {
+      desc: `Quality ${p.name} sourced for QuickBasket Karachi. Packed fresh and delivered right to your doorstep.`,
+      pack: 'Standard Pack',
+      origin: 'QuickBasket Verified',
+      storage: p.is_fresh ? 'Keep refrigerated' : 'Cool dry place',
+      shelf: p.is_fresh ? '1-day fresh refund' : '7-day return eligible',
+    };
+    const img = document.getElementById('detailImg');
+    delete img.dataset.fb;
+    img.src = `/images/${encodeURIComponent(sku)}.jpg`;
+    img.alt = p.name;
+    img.onerror = function() { if (!this.dataset.fb) { this.dataset.fb = '1'; this.src = catFallback[cat] || catFallback.grocery; } };
+    document.getElementById('detailCat').textContent = cat;
+    document.getElementById('detailSku').textContent = 'SKU: ' + sku;
+    document.getElementById('detailFresh').classList.toggle('hidden', !p.is_fresh);
+    const sb = document.getElementById('detailStockBadge');
+    sb.className = 'badge ' + (out ? 'out' : 'stock');
+    sb.textContent = out ? 'Out of stock' : stock + ' in stock';
+    document.getElementById('detailName').textContent = p.name;
+    document.getElementById('detailPrice').textContent = 'Rs ' + Number(p.price).toLocaleString();
+    document.getElementById('detailDesc').textContent = info.desc;
+    document.getElementById('detailSpecs').innerHTML = `
+      <div class="detail-spec"><small>Pack / Spec</small><strong>${esc(info.pack)}</strong></div>
+      <div class="detail-spec"><small>Source</small><strong>${esc(info.origin)}</strong></div>
+      <div class="detail-spec"><small>Storage / Warranty</small><strong>${esc(info.storage)}</strong></div>
+      <div class="detail-spec"><small>Shelf / Return</small><strong>${esc(info.shelf)}</strong></div>`;
+    document.getElementById('detailPolicy').textContent = p.is_fresh
+      ? 'Fresh item policy: 15-minute express delivery. Eligible for refund within 1 day of delivery if damaged, expired, or wrong item.'
+      : 'Standard policy: Delivered across Karachi (Rs 100 flat delivery). Eligible for refund within 7 days of delivery.';
+    const qEl = document.getElementById('detailQty');
+    qEl.value = '1';
+    qEl.max = String(Math.max(1, stock));
+    qEl.disabled = out;
+    document.getElementById('detailMinus').disabled = out;
+    document.getElementById('detailPlus').disabled = out;
+    document.getElementById('detailAddBtn').disabled = out;
+    document.getElementById('detailAddBtn').textContent = out ? 'Out of Stock' : 'Add to Cart';
+    document.getElementById('productDetailModal').classList.remove('hidden');
+  }
+
+  function closeProductDetail() {
+    document.getElementById('productDetailModal').classList.add('hidden');
+    activeDetailSku = null;
+  }
+
+  function stepDetailQty(delta) {
+    const p = activeDetailSku && storeProductsMap[activeDetailSku];
+    if (!p) return;
+    const stock = Number(p.stock ?? (p.in_stock ? 25 : 0));
+    const el = document.getElementById('detailQty');
+    const cur = parseInt(el.value || '1', 10) || 1;
+    el.value = Math.max(1, Math.min(Math.max(1, stock), cur + delta));
+  }
+
+  async function addFromDetail(btn) {
+    if (!activeDetailSku) return;
+    const sku = activeDetailSku;
+    const qty = Math.max(1, parseInt(document.getElementById('detailQty').value || '1', 10) || 1);
+    const cardQty = document.getElementById('qty-' + sku);
+    if (cardQty) cardQty.value = String(qty);
+    await addToCart(sku, btn);
+    closeProductDetail();
+  }
+
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeProductDetail(); });
 
   async function addToCart(sku, fromEl) {
     const qtyEl = document.getElementById('qty-' + sku);
