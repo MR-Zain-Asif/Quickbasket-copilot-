@@ -59,3 +59,25 @@ def test_UIA6_safety_kept(tmp_path: Path) -> None:
     assert 'aria-live="polite"' in html
     assert "GROQ_API_KEY" not in html
     assert "GOOGLE_API_KEY" not in html
+
+
+def test_UIA7_local_product_images_served(tmp_path: Path) -> None:
+    fake = FakeChatModel(responses=[])
+    store = Store(data_dir=DATA_DIR, today="2026-12-21")
+    client = TestClient(create_app(model=fake, store=store, log_path=tmp_path / "copilot.jsonl"))
+
+    for name in ("F-101.jpg", "auth-market.jpg", "hero-produce.jpg"):
+        r = client.get(f"/images/{name}")
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("image/jpeg")
+        assert len(r.content) > 2000
+
+    assert client.get("/images/missing.jpg").status_code == 404
+
+
+def test_UIA8_per_tab_session_storage_only(tmp_path: Path) -> None:
+    html = _html(tmp_path)
+    assert "localStorage.getItem('qb_token')" not in html
+    assert "localStorage.setItem('qb_token'" not in html
+    assert "localStorage.getItem('qb_refresh_token')" not in html
+    assert "sessionStorage.getItem('qb_token')" in html

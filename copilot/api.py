@@ -508,6 +508,16 @@ def create_app(
             media_type="application/javascript",
         )
 
+    @api.get("/images/{filename}")
+    def image_asset(filename: str) -> Response:
+        if not filename.endswith((".jpg", ".jpeg", ".png", ".webp")) or "/" in filename or "\\" in filename or ".." in filename:
+            raise HTTPException(status_code=404, detail="Image not found.")
+        asset_path = FRONTEND_DIR / "images" / filename
+        if not asset_path.exists():
+            raise HTTPException(status_code=404, detail="Image not found.")
+        media = "image/png" if filename.endswith(".png") else ("image/webp" if filename.endswith(".webp") else "image/jpeg")
+        return Response(content=asset_path.read_bytes(), media_type=media)
+
     @api.get("/health")
     def health() -> dict[str, bool]:
         return {"ok": True}

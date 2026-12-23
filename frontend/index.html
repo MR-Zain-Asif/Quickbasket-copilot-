@@ -37,14 +37,15 @@
     .hidden { display: none !important; }
 
     /* ---------- Keyframes (crisp, restrained) ---------- */
-    @keyframes qb-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    @keyframes qb-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
     @keyframes qb-fade { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes qb-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+    @keyframes qb-pop { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
     @keyframes qb-shake { 15%, 85% { transform: translateX(-3px); } 30%, 70% { transform: translateX(5px); } 45%, 60% { transform: translateX(-5px); } }
     @keyframes qb-spin { to { transform: rotate(360deg); } }
-    @keyframes qb-bump { 0% { transform: scale(1); } 45% { transform: scale(1.25); } 100% { transform: scale(1); } }
+    @keyframes qb-bump { 0% { transform: scale(1); } 45% { transform: scale(1.28); } 100% { transform: scale(1); } }
     @keyframes qb-bounce { 0%, 80%, 100% { opacity: 0.3; transform: scale(0.85); } 40% { opacity: 1; transform: scale(1.05); } }
     @keyframes qb-out { to { opacity: 0; transform: translateY(-8px); } }
+    @keyframes qb-slide-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 
     /* ---------- Logo ---------- */
     .qb-logo { display: inline-grid; place-items: center; flex-shrink: 0; line-height: 0; }
@@ -62,6 +63,10 @@
     .auth-wrap { position: relative; min-height: 100vh; display: grid; place-items: center; padding: 28px; background: #ffffff; }
     .auth-shell { width: 100%; max-width: 1040px; display: grid; grid-template-columns: 1.08fr 1fr; gap: 44px; align-items: center; }
     .auth-showcase { animation: qb-rise 0.55s var(--ease) both; }
+    .auth-showcase .auth-title { animation: qb-rise 0.55s var(--ease) both 0.06s; }
+    .auth-showcase .auth-sub { animation: qb-rise 0.55s var(--ease) both 0.12s; }
+    .auth-showcase .auth-photo { animation: qb-rise 0.55s var(--ease) both 0.18s; }
+    .auth-showcase .auth-metrics { animation: qb-rise 0.55s var(--ease) both 0.24s; }
     .auth-showcase .wordmark { font-size: 1.4rem; }
     .auth-title { font-size: clamp(1.9rem, 3.6vw, 2.75rem); line-height: 1.1; letter-spacing: -0.03em; margin: 20px 0 12px; font-weight: 800; color: var(--text); }
     .auth-sub { color: var(--muted); font-size: 0.98rem; max-width: 440px; line-height: 1.6; margin: 0 0 20px; }
@@ -195,7 +200,8 @@
     .hero h1 { margin: 0 0 6px; font-size: 1.55rem; font-weight: 800; letter-spacing: -0.025em; }
     .hero p { margin: 0; color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
     .hero-photo { height: 140px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-alt); }
-    .hero-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .hero-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.6s var(--ease); }
+    .hero:hover .hero-photo img { transform: scale(1.03); }
 
     /* ---------- Storefront ---------- */
     .store-toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 18px; background: var(--surface); border: 1px solid var(--border); padding: 14px 18px; border-radius: 16px; }
@@ -217,8 +223,9 @@
     .prod-cat-chip { position: absolute; top: 8px; left: 8px; background: rgba(255, 255, 255, 0.94); color: var(--text); padding: 3px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; border: 1px solid var(--border); }
     .prod-fresh-chip { position: absolute; top: 8px; right: 8px; background: var(--brand-soft); color: var(--brand-dark); padding: 3px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 700; border: 1px solid var(--brand-border); }
     .stepper { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--surface); }
-    .stepper button { border: none; background: transparent; padding: 6px 10px; cursor: pointer; font-weight: 700; color: var(--text); font-size: 0.9rem; transition: background 0.15s; }
+    .stepper button { border: none; background: transparent; padding: 6px 10px; cursor: pointer; font-weight: 700; color: var(--text); font-size: 0.9rem; transition: background 0.15s, transform 0.15s var(--ease); }
     .stepper button:hover:not(:disabled) { background: var(--surface-alt); }
+    .stepper button:active:not(:disabled) { transform: scale(0.88); }
     .stepper input { width: 38px !important; border: none !important; text-align: center; padding: 5px 0 !important; font-weight: 700; background: transparent !important; box-shadow: none !important; }
     .badge { padding: 3px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; }
     .badge.fresh { background: var(--brand-soft); color: var(--brand-dark); border: 1px solid var(--brand-border); }
@@ -232,7 +239,8 @@
     /* ---------- Cart & orders ---------- */
     .cart-layout { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
     @media (max-width: 860px) { .cart-layout { grid-template-columns: 1fr; } }
-    .cart-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 4px; border-bottom: 1px solid var(--border); }
+    .cart-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 8px; border-bottom: 1px solid var(--border); border-radius: 8px; transition: background 0.2s, transform 0.2s var(--ease); animation: qb-slide-in 0.3s var(--ease) both; }
+    .cart-item:hover { background: var(--bg); transform: translateX(2px); }
     .cart-item:last-child { border-bottom: none; }
     .summary-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 0.92rem; }
     .summary-total { font-size: 1.12rem; font-weight: 800; border-top: 1px solid var(--border); padding-top: 10px; margin-top: 6px; }
@@ -327,7 +335,7 @@
         <h1 class="auth-title">Fresh groceries, delivered to your door in 15 minutes.</h1>
         <p class="auth-sub">Shop fresh produce, pantry staples and household essentials across Karachi, with an AI Copilot that speaks English, Roman Urdu and Urdu.</p>
         <div class="auth-photo">
-          <img src="https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=900&q=80" alt="Fresh organic groceries and produce aisle" loading="eager" onerror="this.parentElement.style.display='none'" />
+          <img src="/images/auth-market.jpg" alt="Fresh organic groceries and produce aisle" loading="eager" onerror="this.parentElement.style.display='none'" />
         </div>
         <div class="auth-metrics">
           <div class="auth-metric"><strong>15-Min Express</strong><span>Karachi-wide delivery</span></div>
@@ -428,7 +436,7 @@
             <p>Browse every aisle across Karachi, or ask the AI Copilot to build your cart in seconds.</p>
           </div>
           <div class="hero-photo">
-            <img src="https://images.unsplash.com/photo-1610832958506-aa56368176cf?auto=format&fit=crop&w=700&q=80" alt="Fresh fruits and vegetables" loading="lazy" onerror="this.parentElement.style.display='none'" />
+            <img src="/images/hero-produce.jpg" alt="Fresh fruits and vegetables" loading="lazy" onerror="this.parentElement.style.display='none'" />
           </div>
         </div>
         <div class="store-toolbar">
@@ -762,15 +770,15 @@
   let chatThreadId = sessionStorage.getItem('qb_thread') || ('thr_' + Math.random().toString(36).slice(2, 10));
   sessionStorage.setItem('qb_thread', chatThreadId);
 
-  function getToken() { return localStorage.getItem('qb_token') || sessionStorage.getItem('qb_token') || ''; }
+  function getToken() { return sessionStorage.getItem('qb_token') || ''; }
   function setToken(t) {
-    if (t) { localStorage.setItem('qb_token', t); sessionStorage.setItem('qb_token', t); }
-    else { localStorage.removeItem('qb_token'); sessionStorage.removeItem('qb_token'); }
+    if (t) sessionStorage.setItem('qb_token', t);
+    else sessionStorage.removeItem('qb_token');
   }
-  function getRefreshToken() { return localStorage.getItem('qb_refresh_token') || ''; }
+  function getRefreshToken() { return sessionStorage.getItem('qb_refresh_token') || ''; }
   function setRefreshToken(rt) {
-    if (rt) localStorage.setItem('qb_refresh_token', rt);
-    else localStorage.removeItem('qb_refresh_token');
+    if (rt) sessionStorage.setItem('qb_refresh_token', rt);
+    else sessionStorage.removeItem('qb_refresh_token');
   }
 
   let toastTimer = null;
@@ -1128,21 +1136,22 @@
         grid.innerHTML = '<div class="card">No products found.</div>';
         return;
       }
-      const catPhotos = {
-        fresh: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=500&q=80',
-        grocery: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=500&q=80',
-        household: 'https://images.unsplash.com/photo-1585421514738-01798e348b17?auto=format&fit=crop&w=500&q=80',
-        electronics: 'https://images.unsplash.com/photo-1565814329452-e1efa11c5b89?auto=format&fit=crop&w=500&q=80',
+      const catFallback = {
+        fresh: '/images/F-101.jpg',
+        grocery: '/images/G-201.jpg',
+        household: '/images/H-301.jpg',
+        electronics: '/images/E-401.jpg',
       };
       grid.innerHTML = prods.map((p, idx) => {
         const stock = Number(p.stock ?? (p.in_stock ? 25 : 0));
         const out = stock <= 0;
         const cat = String(p.category || 'grocery').toLowerCase();
-        const photoUrl = catPhotos[cat] || catPhotos.grocery;
+        const skuUrl = `/images/${encodeURIComponent(p.sku)}.jpg`;
+        const fallbackUrl = catFallback[cat] || catFallback.grocery;
         return `
           <div class="prod-card${animateIn ? ' enter' : ''}" style="--i:${Math.min(idx, 16)}">
             <div class="prod-visual">
-              <img src="${photoUrl}" alt="${esc(p.name)}" loading="lazy" onerror="this.style.display='none'" />
+              <img src="${skuUrl}" alt="${esc(p.name)}" loading="lazy" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${fallbackUrl}';}else{this.style.display='none';}" />
               <span class="prod-cat-chip">${esc(cat)}</span>
               ${p.is_fresh ? '<span class="prod-fresh-chip">15-Min Fresh</span>' : ''}
             </div>
