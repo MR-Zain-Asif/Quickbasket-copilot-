@@ -1,3 +1,3 @@
 # Plan
 
-Create one local logo asset. Update brand markup and CSS in the existing frontend. Preserve all control IDs and JavaScript handlers. Check JavaScript syntax, offline tests, and server rendering, then start the API server.
+Replace the local logo asset and update brand markup. Restyle the existing frontend with white surfaces and a new ink, violet, and citrus palette shared by all portals. Add restrained entry and interaction motion. Preserve the existing controls and JavaScript. Verify syntax, tests, and the running server.
