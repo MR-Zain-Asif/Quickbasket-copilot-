@@ -821,6 +821,8 @@
   let pickerItems = [];
   let cartSkus = new Set();
   let storeProductsMap = {};
+  let cardQtyMap = {};
+  let lastProductsSig = '';
   let activeDetailSku = null;
   const PRODUCT_DETAILS = {
     'F-101': { desc: 'Naturally sweet, ripe Cavendish bananas hand-picked for daily snacking, smoothies, and breakfast bowls.', pack: '1 Dozen (12 pcs)', origin: 'Sindh Farms, Pakistan', storage: 'Room temp; refrigerate once ripe', shelf: '3–5 days fresh' },
@@ -1221,12 +1223,17 @@
       };
       storeProductsMap = {};
       prods.forEach(p => { storeProductsMap[p.sku] = p; });
+      const sig = gridKey + '::' + prods.map(p => `${p.sku}:${p.stock}:${p.price}:${p.name}`).join('|');
+      if (sig === lastProductsSig && grid.children.length === prods.length) return;
+      lastProductsSig = sig;
       grid.innerHTML = prods.map((p, idx) => {
         const stock = Number(p.stock ?? (p.in_stock ? 25 : 0));
         const out = stock <= 0;
         const cat = String(p.category || 'grocery').toLowerCase();
         const skuUrl = `/images/${encodeURIComponent(p.sku)}.jpg`;
         const fallbackUrl = catFallback[cat] || catFallback.grocery;
+        const savedQty = out ? 1 : Math.max(1, Math.min(stock, Number(cardQtyMap[p.sku] || 1)));
+        cardQtyMap[p.sku] = savedQty;
         return `
           <div class="prod-card${animateIn ? ' enter' : ''}" style="--i:${Math.min(idx, 16)}">
             <div class="prod-visual" onclick="openProductDetail('${esc(p.sku)}')">
@@ -1243,10 +1250,10 @@
             <div class="qty-row">
               <div class="stepper">
                 <button type="button" ${out ? 'disabled' : ''} onclick="stepCardQty('${esc(p.sku)}', -1, ${stock})">-</button>
-                <input type="number" id="qty-${esc(p.sku)}" value="1" min="1" max="${Math.max(1, stock)}" ${out ? 'disabled' : ''} />
+                <input type="number" id="qty-${esc(p.sku)}" value="${savedQty}" min="1" max="${Math.max(1, stock)}" ${out ? 'disabled' : ''} onchange="clampCardQty('${esc(p.sku)}', ${stock})" />
                 <button type="button" ${out ? 'disabled' : ''} onclick="stepCardQty('${esc(p.sku)}', 1, ${stock})">+</button>
               </div>
-              <button class="btn sm" style="flex:1;" ${out ? 'disabled' : ''} onclick="addToCart('${esc(p.sku)}', this)">+ Add</button>
+              <button type="button" class="btn sm" style="flex:1;" ${out ? 'disabled' : ''} onclick="addToCart('${esc(p.sku)}', this)">+ Add</button>
             </div>
           </div>`;
       }).join('');
@@ -1255,11 +1262,22 @@
     }
   }
 
+  function clampCardQty(sku, maxStock) {
+    const el = document.getElementById('qty-' + sku);
+    if (!el) return 1;
+    const val = Math.max(1, Math.min(Math.max(1, maxStock), parseInt(el.value || '1', 10) || 1));
+    el.value = String(val);
+    cardQtyMap[sku] = val;
+    return val;
+  }
+
   function stepCardQty(sku, delta, maxStock) {
     const el = document.getElementById('qty-' + sku);
     if (!el) return;
     const cur = parseInt(el.value || '1', 10) || 1;
-    el.value = Math.max(1, Math.min(maxStock, cur + delta));
+    const next = Math.max(1, Math.min(Math.max(1, maxStock), cur + delta));
+    el.value = String(next);
+    cardQtyMap[sku] = next;
   }
 
   function openProductDetail(sku) {
@@ -1337,20 +1355,27 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeProductDetail(); });
 
   async function addToCart(sku, fromEl) {
+    const p = storeProductsMap[sku];
+    const maxStock = p ? Number(p.stock ?? (p.in_stock ? 25 : 0)) : 99;
     const qtyEl = document.getElementById('qty-' + sku);
-    const qty = Math.max(1, parseInt(qtyEl ? qtyEl.value : '1', 10) || 1);
+    const qty = qtyEl ? clampCardQty(sku, maxStock) : Math.max(1, parseInt(cardQtyMap[sku] || '1', 10) || 1);
     const prevCount = parseInt(document.getElementById('navCartCount').textContent || '0', 10) || 0;
     if (!cartSkus.has(sku)) {
       document.getElementById('navCartCount').textContent = prevCount + 1;
     }
+    if (fromEl && fromEl.tagName === 'BUTTON') fromEl.disabled = true;
     flyToCart(fromEl);
     try {
       const cart = await apiFetch('/cart/add', { method: 'POST', body: JSON.stringify({ sku, qty }) });
       renderCart(cart);
+      cardQtyMap[sku] = 1;
+      if (qtyEl) qtyEl.value = '1';
       showToast('Added to cart!');
     } catch (err) {
       document.getElementById('navCartCount').textContent = prevCount;
       showToast(err.message);
+    } finally {
+      if (fromEl && fromEl.tagName === 'BUTTON') fromEl.disabled = false;
     }
   }
 
