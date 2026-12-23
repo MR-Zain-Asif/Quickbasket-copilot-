@@ -32,6 +32,7 @@ from copilot.config import get_embeddings, get_model, get_vector_client, help_se
 from copilot.conversations import ApprovalQueue, conversation_storage
 from copilot.knowledge import HelpSearch
 from copilot.logs import log_event, summarize_logs
+from copilot.policy_answers import policy_answer
 from copilot.safety import BLOCKED_REPLY, check_input, is_off_topic, mask_pii
 from copilot.staff_agent import build_staff_agent
 from copilot.store import Store
@@ -714,6 +715,13 @@ def create_app(
         key = _conversation(request, user, thread_id)
         if not check_input(req.message) and not is_off_topic(req.message):
             _maybe_handover(mask_pii(req.message), user)
+        public_answer = None
+        if check_input(req.message) is None and not is_off_topic(req.message):
+            public_answer = policy_answer(req.message)
+        if public_answer is not None:
+            request.state.timings = {"chat_route": "public_policy"}
+            return _fast_result(req.message, thread_id, {"reply": public_answer, "tool_steps": ["using search_help"],
+                                                         "cart_picker": [], "cart_updated": False, "order_placed": False})
         fast = _try_fast_user_action(req.message, user, _get_db())
         routed = time.perf_counter()
         request.state.timings = {"auth_ms": round((authenticated - started) * 1000),
