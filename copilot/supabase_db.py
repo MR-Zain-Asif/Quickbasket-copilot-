@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import certifi
 import httpx
 from dotenv import load_dotenv
 
@@ -60,9 +63,17 @@ class SupabaseDB:
             or ""
         ).strip()
         self.timeout = timeout
-        self._client = httpx.Client(timeout=self.timeout)
+        try:
+            self._ssl_ctx = ssl.create_default_context(cafile=certifi.where())
+        except ssl.SSLError:
+            self._ssl_ctx = ssl.create_default_context()
+        self._client_lock = threading.Lock()
+        self._client = self._make_client()
         self._user_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._products_cache: tuple[float, list[dict[str, Any]]] | None = None
+
+    def _make_client(self) -> httpx.Client:
+        return httpx.Client(timeout=self.timeout, verify=self._ssl_ctx)
 
     @property
     def is_configured(self) -> bool:
@@ -104,8 +115,9 @@ class SupabaseDB:
         resp = None
         last_exc: Exception | None = None
         for attempt in range(2):
+            client = self._client
             try:
-                resp = self._client.request(
+                resp = client.request(
                     method,
                     f"{self.url}{path}",
                     headers=headers,
@@ -113,13 +125,15 @@ class SupabaseDB:
                     params=params,
                 )
                 break
-            except httpx.HTTPError as exc:
+            except (httpx.HTTPError, ssl.SSLError, OSError) as exc:
                 last_exc = exc
-                try:
-                    self._client.close()
-                except Exception:
-                    pass
-                self._client = httpx.Client(timeout=self.timeout)
+                with self._client_lock:
+                    if self._client is client:
+                        try:
+                            client.close()
+                        except Exception:
+                            pass
+                        self._client = self._make_client()
                 if attempt == 1:
                     raise SupabaseError(
                         "Slow internet connection or temporary network issue. Please try again in a moment.",

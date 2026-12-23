@@ -265,22 +265,94 @@
     .kpi { margin: 0; padding: 18px; text-align: center; transition: transform 0.25s var(--ease), border-color 0.2s; }
     .kpi:hover { transform: translateY(-2px); border-color: var(--border-strong); }
 
-    /* ---------- Chat ---------- */
-    .chat-box { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; height: calc(100vh - 175px); min-height: 480px; overflow: hidden; }
-    .chat-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: var(--surface); gap: 10px; flex-wrap: wrap; }
-    .chat-msgs { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth; }
-    .msg { max-width: 78%; padding: 11px 15px; border-radius: 14px; font-size: 0.92rem; line-height: 1.5; animation: qb-rise 0.25s var(--ease) both; }
-    .msg.user { align-self: flex-end; background: var(--brand); color: #ffffff; border-bottom-right-radius: 4px; }
-    .msg.bot { align-self: flex-start; background: var(--surface-alt); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
-    .chat-chips { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg); }
-    .chip { font-size: 0.78rem; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font-weight: 500; transition: border-color 0.2s, color 0.2s; }
-    .chip:hover { border-color: var(--brand); color: var(--brand-dark); }
-    .chat-form { display: flex; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); }
+    /* ---------- Modern White AI Copilot Workspace ---------- */
+    .copilot-shell { display: grid; grid-template-columns: 270px 1fr; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow); height: calc(100vh - 160px); min-height: 540px; overflow: hidden; }
+    .cp-sidebar { background: #f8fafc; border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+    .cp-side-head { padding: 14px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+    .cp-side-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .cp-search { height: 34px !important; padding: 6px 10px !important; font-size: 0.82rem !important; border-radius: 9px !important; background: #ffffff !important; }
+    .chat-history-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+    .cp-group-lbl { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 8px 8px 4px; }
+    .chat-thread-item { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border-radius: 10px; border: 1px solid transparent; background: transparent; cursor: pointer; text-align: left; width: 100%; transition: background 0.15s, border-color 0.15s; animation: qb-slide-in 0.22s var(--ease) both; }
+    .chat-thread-item:hover { background: #ffffff; border-color: var(--border); }
+    .chat-thread-item.active { background: #ffffff; border-color: var(--brand-border); box-shadow: var(--shadow-sm); }
+    .chat-thread-title { font-size: 0.83rem; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-thread-meta { font-size: 0.71rem; color: var(--muted); margin-top: 2px; }
+    .chat-thread-del { border: none; background: transparent; color: var(--muted); cursor: pointer; padding: 2px 6px; border-radius: 6px; font-size: 0.95rem; line-height: 1; flex-shrink: 0; opacity: 0.65; }
+    .chat-thread-del:hover { background: var(--danger-soft); color: var(--danger); opacity: 1; }
+    .history-toggle { display: none; }
+
+    .cp-main { display: flex; flex-direction: column; background: #ffffff; overflow: hidden; min-width: 0; }
+    .cp-head { padding: 12px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: #ffffff; }
+    .cp-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .cp-thread-name { font-size: 0.92rem; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+    .cp-stream-wrap { flex: 1; overflow-y: auto; padding: 24px 20px; scroll-behavior: smooth; }
+    .cp-stream { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+    /* Empty Starter Hub */
+    .cp-empty { max-width: 640px; margin: 18px auto 8px; text-align: center; animation: qb-rise 0.4s var(--ease) both; }
+    .cp-empty h2 { margin: 14px 0 6px; font-size: 1.4rem; letter-spacing: -0.025em; }
+    .cp-empty p { margin: 0 0 22px; color: var(--muted); font-size: 0.92rem; }
+    .cp-starters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: left; }
+    .cp-starter {
+      display: flex; align-items: flex-start; gap: 11px; padding: 13px 14px; border-radius: 14px;
+      border: 1px solid var(--border); background: #ffffff; cursor: pointer; font-family: inherit;
+      transition: border-color 0.2s, transform 0.2s var(--ease), box-shadow 0.2s;
+    }
+    .cp-starter:hover { border-color: var(--brand); transform: translateY(-2px); box-shadow: var(--shadow-sm); }
+    .cp-starter-ico { width: 32px; height: 32px; border-radius: 9px; background: var(--brand-soft); color: var(--brand-dark); border: 1px solid var(--brand-border); display: grid; place-items: center; flex-shrink: 0; }
+    .cp-starter strong { display: block; font-size: 0.86rem; color: var(--text); margin-bottom: 2px; }
+    .cp-starter span { display: block; font-size: 0.78rem; color: var(--muted); line-height: 1.35; }
+
+    /* Modern Messages */
+    .msg-row { display: flex; gap: 10px; align-items: flex-start; animation: qb-rise 0.25s var(--ease) both; }
+    .msg-row.user { justify-content: flex-end; }
+    .cp-avatar { width: 28px; height: 28px; border-radius: 9px; background: var(--brand-soft); border: 1px solid var(--brand-border); display: grid; place-items: center; flex-shrink: 0; margin-top: 2px; }
+    .msg-col { max-width: 82%; min-width: 0; display: flex; flex-direction: column; gap: 6px; position: relative; }
+    .msg { padding: 11px 15px; border-radius: 16px; font-size: 0.92rem; line-height: 1.55; }
+    .msg.user { align-self: flex-end; background: var(--text); color: #ffffff; border-bottom-right-radius: 4px; max-width: 78%; }
+    .msg.bot { align-self: flex-start; background: #ffffff; border: 1px solid var(--border); border-radius: 14px; color: var(--text); padding: 12px 16px; width: 100%; overflow-x: auto; }
+    .msg.bot p:first-child { margin-top: 0; }
+    .msg.bot p:last-child { margin-bottom: 0; }
+    .msg.bot table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 0.85rem; display: block; overflow-x: auto; }
+    .msg.bot th, .msg.bot td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
+    .msg.bot th { background: #f8fafc; font-weight: 700; }
+    .cp-tools-details { font-size: 0.78rem; color: var(--muted); background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; align-self: flex-start; }
+    .cp-tools-details summary { cursor: pointer; font-weight: 600; color: var(--text); list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+    .cp-tools-details ul { margin: 6px 0 2px; padding-left: 16px; }
+    .cp-msg-actions { display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s; }
+    .msg-row.bot:hover .cp-msg-actions { opacity: 1; }
+    .cp-copy-btn { border: 1px solid var(--border); background: #ffffff; color: var(--muted); font-size: 0.72rem; font-weight: 600; padding: 3px 8px; border-radius: 7px; cursor: pointer; }
+    .cp-copy-btn:hover { color: var(--text); border-color: var(--border-strong); }
+
+    /* Floating Capsule Composer */
+    .cp-dock { padding: 10px 20px 16px; border-top: 1px solid var(--border); background: #ffffff; }
+    .cp-dock-inner { max-width: 760px; margin: 0 auto; }
+    .cp-quick-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .chip { font-size: 0.76rem; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: #f8fafc; color: var(--text); cursor: pointer; font-weight: 500; transition: border-color 0.2s, background 0.2s; }
+    .chip:hover { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); }
+    .cp-composer { display: flex; align-items: flex-end; gap: 10px; background: #ffffff; border: 1px solid var(--border-strong); border-radius: 16px; padding: 8px 10px 8px 14px; box-shadow: var(--shadow-sm); transition: border-color 0.2s, box-shadow 0.2s; }
+    .cp-composer:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.12); }
+    .cp-composer textarea { border: none !important; padding: 5px 0 !important; resize: none; min-height: 24px; max-height: 120px; line-height: 1.45; font-size: 0.92rem; box-shadow: none !important; background: transparent !important; }
+    .cp-send-btn { width: 36px; height: 36px; border-radius: 11px; padding: 0; flex-shrink: 0; }
+    .cp-foot-hint { font-size: 0.71rem; color: var(--muted); text-align: center; margin-top: 6px; }
+
+    /* Staff chat compatibility */
+    .chat-msgs { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; scroll-behavior: smooth; }
     .online-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); margin-right: 6px; }
     .thinking-dots { display: inline-flex; gap: 5px; align-items: center; padding: 4px 2px; }
     .thinking-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: qb-bounce 1s infinite ease-in-out; }
     .thinking-dots span:nth-child(2) { animation-delay: 0.15s; }
     .thinking-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+    @media (max-width: 780px) {
+      .copilot-shell { grid-template-columns: 1fr; height: calc(100vh - 140px); }
+      .cp-sidebar { max-height: 240px; border-right: none; border-bottom: 1px solid var(--border); }
+      .cp-sidebar.mob-collapsed { display: none; }
+      .history-toggle { display: inline-flex; }
+      .cp-starters { grid-template-columns: 1fr; }
+      .msg-col { max-width: 92%; }
+    }
 
     /* ---------- Toast & modals ---------- */
     .toast { position: fixed; bottom: 22px; right: 22px; display: flex; align-items: center; gap: 10px; background: var(--text); color: #ffffff; padding: 12px 18px; border-radius: 12px; font-size: 0.88rem; font-weight: 600; box-shadow: var(--shadow-lg); z-index: 999; transform: translateY(16px); opacity: 0; pointer-events: none; transition: transform 0.3s var(--ease), opacity 0.25s; }
@@ -548,30 +620,81 @@
 
       <!-- AI COPILOT CHAT PANEL -->
       <section id="panel-copilot" class="panel">
-        <div class="chat-box">
-          <div class="chat-head">
-            <div>
-              <strong>QuickBasket AI Copilot</strong>
-              <span class="badge fresh" style="margin-left:8px;"><span class="online-dot"></span>Online</span>
+        <div class="copilot-shell">
+          <aside class="cp-sidebar mob-collapsed" id="chatHistoryPane" aria-label="Old chats">
+            <div class="cp-side-head">
+              <div class="cp-side-top">
+                <strong style="font-size:0.9rem;">Old Chats</strong>
+                <button type="button" class="btn sm" onclick="startNewChat()">+ New Chat</button>
+              </div>
+              <input type="text" id="chatHistorySearch" class="cp-search" placeholder="Search old chats..." oninput="renderChatHistoryList()" />
             </div>
-            <div style="display:flex;align-items:center;gap:10px;">
-              <span style="font-size:0.8rem;color:var(--muted);">Orders, Cart, Tracking &amp; Refunds</span>
-              <button class="btn secondary sm" onclick="clearChatHistory('customer')">Clear Chat</button>
+            <div id="chatHistoryList" class="chat-history-list">
+              <div style="font-size:0.8rem;color:var(--muted);padding:10px;">No previous chats yet.</div>
+            </div>
+          </aside>
+
+          <div class="cp-main">
+            <div class="cp-head">
+              <div class="cp-head-left">
+                <button type="button" class="btn secondary sm history-toggle" onclick="toggleHistoryPane()">Old Chats</button>
+                <span class="qb-logo" data-size="28"></span>
+                <div style="min-width:0;">
+                  <div class="cp-thread-name" id="cpThreadTitle">QuickBasket AI Copilot</div>
+                  <div style="font-size:0.74rem;color:var(--muted);"><span class="online-dot"></span>Online &middot; English, Roman Urdu &amp; Urdu</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <button type="button" class="btn secondary sm" onclick="showPanel('cart', document.querySelector('[data-panel=cart]'))">View Cart</button>
+                <button type="button" class="btn secondary sm" onclick="clearChatHistory('customer')">New Chat</button>
+              </div>
+            </div>
+
+            <div class="cp-stream-wrap" id="cpStreamWrap">
+              <div id="cpEmptyState" class="cp-empty">
+                <span class="qb-logo" data-size="44"></span>
+                <h2>How can I help you shop today?</h2>
+                <p>Ask me to build your grocery cart, track an order, check store policies, or request a refund.</p>
+                <div class="cp-starters">
+                  <button type="button" class="cp-starter" onclick="sendQuickChat('Make my order milk, chaye and rice')">
+                    <span class="cp-starter-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg></span>
+                    <div><strong>Order Groceries</strong><span>"Make my order milk, chaye and rice"</span></div>
+                  </button>
+                  <button type="button" class="cp-starter" onclick="sendQuickChat('Track my orders')">
+                    <span class="cp-starter-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></span>
+                    <div><strong>Track My Order</strong><span>"Check status of my latest deliveries"</span></div>
+                  </button>
+                  <button type="button" class="cp-starter" onclick="sendQuickChat('What is your refund policy?')">
+                    <span class="cp-starter-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+                    <div><strong>Refund &amp; Return Policy</strong><span>"1-day fresh, 7-day grocery &amp; electronics"</span></div>
+                  </button>
+                  <button type="button" class="cp-starter" onclick="sendQuickChat('Show my cart')">
+                    <span class="cp-starter-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/></svg></span>
+                    <div><strong>Review My Cart</strong><span>"Show items, delivery fee &amp; total"</span></div>
+                  </button>
+                </div>
+              </div>
+              <div id="chatMsgs" class="cp-stream" aria-live="polite"></div>
+            </div>
+
+            <div class="cp-dock">
+              <div class="cp-dock-inner">
+                <div class="cp-quick-bar">
+                  <button type="button" class="chip" onclick="sendQuickChat('Add 2 fresh milk to my cart')">Add 2 milk</button>
+                  <button type="button" class="chip" onclick="sendQuickChat('Show my cart')">View cart</button>
+                  <button type="button" class="chip" onclick="sendQuickChat('Track my orders')">Track orders</button>
+                  <button type="button" class="chip" onclick="sendQuickChat('What are delivery charges?')">Delivery fee</button>
+                </div>
+                <form class="cp-composer" onsubmit="sendChat(event)">
+                  <textarea id="chatInput" rows="1" placeholder="Message QuickBasket Copilot (Enter to send, Shift+Enter for new line)..." oninput="autoResizeChatInput(this)" onkeydown="chatInputKeydown(event)" required></textarea>
+                  <button type="submit" class="btn cp-send-btn" id="chatSendBtn" aria-label="Send message">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                  </button>
+                </form>
+                <div class="cp-foot-hint">QuickBasket Copilot &middot; Refunds require staff verification</div>
+              </div>
             </div>
           </div>
-          <div id="chatMsgs" class="chat-msgs" aria-live="polite">
-            <div class="msg bot">Assalam-o-Alaikum! Main QuickBasket AI Copilot hoon. Aap mujhe bol kar products cart mein add karwa sakte hain, order place kar sakte hain, order track kar sakte hain, ya refund request kar sakte hain.</div>
-          </div>
-          <div class="chat-chips">
-            <button class="chip" onclick="sendQuickChat('Make my order milk and LED bulb')">Make my order milk &amp; LED bulb</button>
-            <button class="chip" onclick="sendQuickChat('Add 2 fresh milk to my cart')">Add 2 milk to cart</button>
-            <button class="chip" onclick="sendQuickChat('Show my cart')">View my cart</button>
-            <button class="chip" onclick="sendQuickChat('Track my orders')">Track my orders</button>
-          </div>
-          <form class="chat-form" onsubmit="sendChat(event)">
-            <input type="text" id="chatInput" placeholder="Type in English, Roman Urdu, or Urdu..." required />
-            <button type="submit" class="btn" id="chatSendBtn">Send</button>
-          </form>
         </div>
       </section>
 
@@ -821,6 +944,8 @@
   let pickerItems = [];
   let cartSkus = new Set();
   let storeProductsMap = {};
+  let cardQtyMap = {};
+  let lastProductsSig = '';
   let activeDetailSku = null;
   const PRODUCT_DETAILS = {
     'F-101': { desc: 'Naturally sweet, ripe Cavendish bananas hand-picked for daily snacking, smoothies, and breakfast bowls.', pack: '1 Dozen (12 pcs)', origin: 'Sindh Farms, Pakistan', storage: 'Room temp; refrigerate once ripe', shelf: '3–5 days fresh' },
@@ -1221,12 +1346,17 @@
       };
       storeProductsMap = {};
       prods.forEach(p => { storeProductsMap[p.sku] = p; });
+      const sig = gridKey + '::' + prods.map(p => `${p.sku}:${p.stock}:${p.price}:${p.name}`).join('|');
+      if (sig === lastProductsSig && grid.children.length === prods.length) return;
+      lastProductsSig = sig;
       grid.innerHTML = prods.map((p, idx) => {
         const stock = Number(p.stock ?? (p.in_stock ? 25 : 0));
         const out = stock <= 0;
         const cat = String(p.category || 'grocery').toLowerCase();
         const skuUrl = `/images/${encodeURIComponent(p.sku)}.jpg`;
         const fallbackUrl = catFallback[cat] || catFallback.grocery;
+        const savedQty = out ? 1 : Math.max(1, Math.min(stock, Number(cardQtyMap[p.sku] || 1)));
+        cardQtyMap[p.sku] = savedQty;
         return `
           <div class="prod-card${animateIn ? ' enter' : ''}" style="--i:${Math.min(idx, 16)}">
             <div class="prod-visual" onclick="openProductDetail('${esc(p.sku)}')">
@@ -1243,10 +1373,10 @@
             <div class="qty-row">
               <div class="stepper">
                 <button type="button" ${out ? 'disabled' : ''} onclick="stepCardQty('${esc(p.sku)}', -1, ${stock})">-</button>
-                <input type="number" id="qty-${esc(p.sku)}" value="1" min="1" max="${Math.max(1, stock)}" ${out ? 'disabled' : ''} />
+                <input type="number" id="qty-${esc(p.sku)}" value="${savedQty}" min="1" max="${Math.max(1, stock)}" ${out ? 'disabled' : ''} onchange="clampCardQty('${esc(p.sku)}', ${stock})" />
                 <button type="button" ${out ? 'disabled' : ''} onclick="stepCardQty('${esc(p.sku)}', 1, ${stock})">+</button>
               </div>
-              <button class="btn sm" style="flex:1;" ${out ? 'disabled' : ''} onclick="addToCart('${esc(p.sku)}', this)">+ Add</button>
+              <button type="button" class="btn sm" style="flex:1;" ${out ? 'disabled' : ''} onclick="addToCart('${esc(p.sku)}', this)">+ Add</button>
             </div>
           </div>`;
       }).join('');
@@ -1255,11 +1385,22 @@
     }
   }
 
+  function clampCardQty(sku, maxStock) {
+    const el = document.getElementById('qty-' + sku);
+    if (!el) return 1;
+    const val = Math.max(1, Math.min(Math.max(1, maxStock), parseInt(el.value || '1', 10) || 1));
+    el.value = String(val);
+    cardQtyMap[sku] = val;
+    return val;
+  }
+
   function stepCardQty(sku, delta, maxStock) {
     const el = document.getElementById('qty-' + sku);
     if (!el) return;
     const cur = parseInt(el.value || '1', 10) || 1;
-    el.value = Math.max(1, Math.min(maxStock, cur + delta));
+    const next = Math.max(1, Math.min(Math.max(1, maxStock), cur + delta));
+    el.value = String(next);
+    cardQtyMap[sku] = next;
   }
 
   function openProductDetail(sku) {
@@ -1337,20 +1478,27 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeProductDetail(); });
 
   async function addToCart(sku, fromEl) {
+    const p = storeProductsMap[sku];
+    const maxStock = p ? Number(p.stock ?? (p.in_stock ? 25 : 0)) : 99;
     const qtyEl = document.getElementById('qty-' + sku);
-    const qty = Math.max(1, parseInt(qtyEl ? qtyEl.value : '1', 10) || 1);
+    const qty = qtyEl ? clampCardQty(sku, maxStock) : Math.max(1, parseInt(cardQtyMap[sku] || '1', 10) || 1);
     const prevCount = parseInt(document.getElementById('navCartCount').textContent || '0', 10) || 0;
     if (!cartSkus.has(sku)) {
       document.getElementById('navCartCount').textContent = prevCount + 1;
     }
+    if (fromEl && fromEl.tagName === 'BUTTON') fromEl.disabled = true;
     flyToCart(fromEl);
     try {
       const cart = await apiFetch('/cart/add', { method: 'POST', body: JSON.stringify({ sku, qty }) });
       renderCart(cart);
+      cardQtyMap[sku] = 1;
+      if (qtyEl) qtyEl.value = '1';
       showToast('Added to cart!');
     } catch (err) {
       document.getElementById('navCartCount').textContent = prevCount;
       showToast(err.message);
+    } finally {
+      if (fromEl && fromEl.tagName === 'BUTTON') fromEl.disabled = false;
     }
   }
 
@@ -1530,59 +1678,267 @@
     return (scope === 'staff' ? 'qb_staff_chat_' : 'qb_chat_') + uid;
   }
 
-  function saveChatMsg(scope, role, text) {
+  const DEFAULT_CUST_GREETING = 'Assalam-o-Alaikum! Main QuickBasket AI Copilot hoon. Aap mujhe bol kar products cart mein add karwa sakte hain, order place kar sakte hain, order track kar sakte hain, ya refund request kar sakte hain.';
+
+  function _threadsKey() {
+    const uid = currentUser?.id || 'guest';
+    return 'qb_chat_threads_' + uid;
+  }
+
+  function _getThreads() {
+    try { return JSON.parse(localStorage.getItem(_threadsKey()) || '[]'); }
+    catch { return []; }
+  }
+
+  function _saveThreads(threads) {
+    try { localStorage.setItem(_threadsKey(), JSON.stringify(threads.slice(0, 30))); } catch {}
+  }
+
+  function _scrollCp() {
+    const w = document.getElementById('cpStreamWrap');
+    if (w) w.scrollTop = w.scrollHeight;
+  }
+
+  function _updateEmptyState(hasMsgs) {
+    const empty = document.getElementById('cpEmptyState');
+    if (empty) empty.classList.toggle('hidden', !!hasMsgs);
+  }
+
+  function _createBotRow(toolSteps = []) {
+    const row = document.createElement('div');
+    row.className = 'msg-row bot';
+    const av = document.createElement('div');
+    av.className = 'cp-avatar';
+    av.innerHTML = qbLogo(18, false);
+    const col = document.createElement('div');
+    col.className = 'msg-col';
+    if (toolSteps && toolSteps.length) {
+      const det = document.createElement('details');
+      det.className = 'cp-tools-details';
+      det.innerHTML = `<summary>Used ${toolSteps.length} tool${toolSteps.length > 1 ? 's' : ''} &middot; View steps</summary><ul>${toolSteps.map(s => `<li>${esc(s)}</li>`).join('')}</ul>`;
+      col.appendChild(det);
+    }
+    const bubble = document.createElement('div');
+    bubble.className = 'msg bot';
+    col.appendChild(bubble);
+    const actions = document.createElement('div');
+    actions.className = 'cp-msg-actions';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'cp-copy-btn';
+    copyBtn.textContent = 'Copy';
+    copyBtn.onclick = () => {
+      navigator.clipboard?.writeText(bubble.innerText || '').then(() => {
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+      }).catch(() => {});
+    };
+    actions.appendChild(copyBtn);
+    col.appendChild(actions);
+    row.appendChild(av);
+    row.appendChild(col);
+    return { row, col, bubble };
+  }
+
+  function _renderMessagesToBox(box, list, greetingHtml) {
+    if (!box) return;
+    const isCustomer = box.id === 'chatMsgs';
+    if (!list || !list.length) {
+      box.innerHTML = isCustomer ? '' : greetingHtml;
+      if (isCustomer) _updateEmptyState(false);
+      return;
+    }
+    if (isCustomer) _updateEmptyState(true);
+    box.innerHTML = '';
+    list.forEach(m => {
+      if (!isCustomer) {
+        const div = document.createElement('div');
+        div.className = 'msg ' + m.role;
+        if (m.role === 'bot' && window.marked && window.DOMPurify) div.innerHTML = DOMPurify.sanitize(marked.parse(m.text));
+        else div.textContent = m.text;
+        box.appendChild(div);
+        return;
+      }
+      if (m.role === 'user') {
+        const row = document.createElement('div');
+        row.className = 'msg-row user';
+        const div = document.createElement('div');
+        div.className = 'msg user';
+        div.textContent = m.text;
+        row.appendChild(div);
+        box.appendChild(row);
+      } else {
+        const { row, bubble } = _createBotRow(m.tools || []);
+        if (window.marked && window.DOMPurify) bubble.innerHTML = DOMPurify.sanitize(marked.parse(m.text));
+        else bubble.textContent = m.text;
+        box.appendChild(row);
+      }
+    });
+    if (isCustomer) _scrollCp();
+    else box.scrollTop = box.scrollHeight;
+  }
+
+  function renderChatHistoryList() {
+    const listEl = document.getElementById('chatHistoryList');
+    if (!listEl) return;
+    const q = (document.getElementById('chatHistorySearch')?.value || '').trim().toLowerCase();
+    const threads = _getThreads().filter(t => !q || (t.title || '').toLowerCase().includes(q));
+    const cur = _getThreads().find(t => t.id === chatThreadId);
+    const titleEl = document.getElementById('cpThreadTitle');
+    if (titleEl) titleEl.textContent = cur?.title || 'QuickBasket AI Copilot';
+    if (!threads.length) {
+      listEl.innerHTML = `<div style="font-size:0.8rem;color:var(--muted);padding:10px;">${q ? 'No matching chats.' : 'No previous chats yet. Start chatting to save history!'}</div>`;
+      return;
+    }
+    const todayStr = new Date().toDateString();
+    let lastGroup = '';
+    listEl.innerHTML = threads.map(t => {
+      const d = t.updatedAt ? new Date(t.updatedAt) : null;
+      const grp = d && d.toDateString() === todayStr ? 'Today' : 'Earlier';
+      const hdr = grp !== lastGroup ? `<div class="cp-group-lbl">${grp}</div>` : '';
+      lastGroup = grp;
+      const active = t.id === chatThreadId ? ' active' : '';
+      const count = (t.messages || []).length;
+      const when = d ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      return hdr + `
+        <div class="chat-thread-item${active}" onclick="loadChatThread('${esc(t.id)}')">
+          <div style="min-width:0;flex:1;">
+            <div class="chat-thread-title">${esc(t.title || 'New Chat')}</div>
+            <div class="chat-thread-meta">${count} msgs${when ? ' &middot; ' + esc(when) : ''}</div>
+          </div>
+          <button type="button" class="chat-thread-del" title="Delete chat" aria-label="Delete chat" onclick="deleteChatThread('${esc(t.id)}', event)">&times;</button>
+        </div>`;
+    }).join('');
+  }
+
+  function toggleHistoryPane() {
+    const p = document.getElementById('chatHistoryPane');
+    if (p) p.classList.toggle('mob-collapsed');
+  }
+
+  function startNewChat() {
+    chatThreadId = 'thr_' + Math.random().toString(36).slice(2, 10);
+    sessionStorage.setItem('qb_thread', chatThreadId);
+    _renderMessagesToBox(document.getElementById('chatMsgs'), [], '');
+    renderChatHistoryList();
+  }
+
+  function loadChatThread(id) {
+    const threads = _getThreads();
+    const found = threads.find(t => t.id === id);
+    if (!found) return;
+    chatThreadId = found.id;
+    sessionStorage.setItem('qb_thread', chatThreadId);
+    _renderMessagesToBox(document.getElementById('chatMsgs'), found.messages, '');
+    renderChatHistoryList();
+    if (window.innerWidth <= 780) document.getElementById('chatHistoryPane')?.classList.add('mob-collapsed');
+  }
+
+  function deleteChatThread(id, ev) {
+    if (ev) ev.stopPropagation();
+    const threads = _getThreads().filter(t => t.id !== id);
+    _saveThreads(threads);
+    if (chatThreadId === id) {
+      if (threads.length) loadChatThread(threads[0].id);
+      else startNewChat();
+    } else {
+      renderChatHistoryList();
+    }
+  }
+
+  function saveChatMsg(scope, role, text, tools = []) {
     try {
-      const key = _chatStorageKey(scope);
-      const list = JSON.parse(localStorage.getItem(key) || '[]');
-      list.push({ role, text });
-      if (list.length > 60) list.splice(0, list.length - 60);
-      localStorage.setItem(key, JSON.stringify(list));
+      if (scope === 'staff') {
+        const key = _chatStorageKey(scope);
+        const list = JSON.parse(localStorage.getItem(key) || '[]');
+        list.push({ role, text });
+        if (list.length > 60) list.splice(0, list.length - 60);
+        localStorage.setItem(key, JSON.stringify(list));
+        return;
+      }
+      const threads = _getThreads();
+      let idx = threads.findIndex(t => t.id === chatThreadId);
+      if (idx === -1) {
+        threads.unshift({ id: chatThreadId, title: role === 'user' ? text.slice(0, 38) : 'New Chat', updatedAt: new Date().toISOString(), messages: [] });
+        idx = 0;
+      }
+      const thr = threads[idx];
+      if (role === 'user' && (!thr.title || thr.title === 'New Chat')) {
+        thr.title = text.slice(0, 38);
+      }
+      thr.messages.push({ role, text, tools });
+      if (thr.messages.length > 60) thr.messages.splice(0, thr.messages.length - 60);
+      thr.updatedAt = new Date().toISOString();
+      threads.splice(idx, 1);
+      threads.unshift(thr);
+      _saveThreads(threads);
+      renderChatHistoryList();
     } catch {}
   }
 
   function restoreChatHistory(scope) {
-    const box = document.getElementById(scope === 'staff' ? 'staffChatMsgs' : 'chatMsgs');
-    if (!box) return;
-    try {
-      const list = JSON.parse(localStorage.getItem(_chatStorageKey(scope)) || '[]');
-      if (!list.length) return;
-      box.innerHTML = '';
-      list.forEach(m => {
-        const div = document.createElement('div');
-        div.className = 'msg ' + m.role;
-        if (m.role === 'bot' && window.marked && window.DOMPurify) {
-          div.innerHTML = DOMPurify.sanitize(marked.parse(m.text));
-        } else {
-          div.textContent = m.text;
-        }
-        box.appendChild(div);
-      });
-      box.scrollTop = box.scrollHeight;
-    } catch {}
+    if (scope === 'staff') {
+      const box = document.getElementById('staffChatMsgs');
+      if (!box) return;
+      try {
+        const list = JSON.parse(localStorage.getItem(_chatStorageKey(scope)) || '[]');
+        if (list.length) _renderMessagesToBox(box, list, '');
+      } catch {}
+      return;
+    }
+    const threads = _getThreads();
+    const cur = threads.find(t => t.id === chatThreadId) || threads[0];
+    if (cur) {
+      chatThreadId = cur.id;
+      sessionStorage.setItem('qb_thread', chatThreadId);
+      _renderMessagesToBox(document.getElementById('chatMsgs'), cur.messages, '');
+    } else {
+      _updateEmptyState(false);
+    }
+    renderChatHistoryList();
   }
 
   function clearChatHistory(scope) {
-    localStorage.removeItem(_chatStorageKey(scope));
-    const box = document.getElementById(scope === 'staff' ? 'staffChatMsgs' : 'chatMsgs');
-    if (box) {
-      box.innerHTML = scope === 'staff'
-        ? '<div class="msg bot">Staff Copilot ready! Ask about out-of-stock items, active orders, or type e.g. "Mark QB-1234 as packed".</div>'
-        : '<div class="msg bot">Assalam-o-Alaikum! Main QuickBasket AI Copilot hoon. Aap mujhe bol kar products cart mein add karwa sakte hain, order place kar sakte hain, order track kar sakte hain, ya refund request kar sakte hain.</div>';
+    if (scope === 'staff') {
+      localStorage.removeItem(_chatStorageKey(scope));
+      const box = document.getElementById('staffChatMsgs');
+      if (box) box.innerHTML = '<div class="msg bot">Staff Copilot ready! Ask about out-of-stock items, active orders, or type e.g. "Mark QB-1234 as packed".</div>';
+      return;
+    }
+    startNewChat();
+  }
+
+  function autoResizeChatInput(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(120, el.scrollHeight) + 'px';
+  }
+
+  function chatInputKeydown(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendChat(new Event('submit'));
     }
   }
 
-  function appendMsg(role, text, persist = true) {
+  function appendMsg(role, text, persist = true, tools = []) {
     const box = document.getElementById('chatMsgs');
-    const div = document.createElement('div');
-    div.className = 'msg ' + role;
-    if (role === 'bot' && window.marked && window.DOMPurify) {
-      div.innerHTML = DOMPurify.sanitize(marked.parse(text));
-    } else {
+    _updateEmptyState(true);
+    if (role === 'user') {
+      const row = document.createElement('div');
+      row.className = 'msg-row user';
+      const div = document.createElement('div');
+      div.className = 'msg user';
       div.textContent = text;
+      row.appendChild(div);
+      box.appendChild(row);
+    } else {
+      const { row, bubble } = _createBotRow(tools);
+      if (window.marked && window.DOMPurify) bubble.innerHTML = DOMPurify.sanitize(marked.parse(text));
+      else bubble.textContent = text;
+      box.appendChild(row);
     }
-    box.appendChild(div);
-    box.scrollTop = box.scrollHeight;
-    if (persist) saveChatMsg('customer', role, text);
+    _scrollCp();
+    if (persist) saveChatMsg('customer', role, text, tools);
   }
 
   function sendQuickChat(text) {
@@ -1638,12 +1994,12 @@
 
   function appendThinking() {
     const box = document.getElementById('chatMsgs');
-    const div = document.createElement('div');
-    div.className = 'msg bot';
-    div.id = 'thinkingBubble';
-    div.innerHTML = '<div class="thinking-dots"><span></span><span></span><span></span></div>';
-    box.appendChild(div);
-    box.scrollTop = box.scrollHeight;
+    _updateEmptyState(true);
+    const { row, bubble } = _createBotRow([]);
+    row.id = 'thinkingBubble';
+    bubble.innerHTML = '<div class="thinking-dots"><span></span><span></span><span></span></div>';
+    box.appendChild(row);
+    _scrollCp();
   }
 
   function removeThinking() {
@@ -1657,6 +2013,7 @@
     const text = input.value.trim();
     if (!text) return;
     input.value = '';
+    input.style.height = 'auto';
     appendMsg('user', text);
     appendThinking();
     const btn = document.getElementById('chatSendBtn');
@@ -1675,6 +2032,8 @@
         throw new Error(errData.detail || 'Request failed');
       }
       const box = document.getElementById('chatMsgs');
+      let botRow = null;
+      let botCol = null;
       let botDiv = null;
 
       const reader = res.body.getReader();
@@ -1694,30 +2053,37 @@
           if (msg.type === 'chunk') {
             if (!botDiv) {
               removeThinking();
-              botDiv = document.createElement('div');
-              botDiv.className = 'msg bot';
-              box.appendChild(botDiv);
+              const created = _createBotRow([]);
+              botRow = created.row; botCol = created.col; botDiv = created.bubble;
+              box.appendChild(botRow);
             }
             fullText += msg.text;
             botDiv.innerHTML = (window.marked && window.DOMPurify) ? DOMPurify.sanitize(marked.parse(fullText)) : esc(fullText);
-            box.scrollTop = box.scrollHeight;
+            _scrollCp();
           } else if (msg.type === 'done') {
             finalPayload = msg.payload;
           }
         }
       }
       removeThinking();
-      if (!botDiv) {
-        botDiv = document.createElement('div');
-        botDiv.className = 'msg bot';
-        box.appendChild(botDiv);
-      }
       const data = finalPayload || { reply: fullText };
+      const steps = Array.isArray(data.tool_steps) ? data.tool_steps : [];
+      if (!botDiv) {
+        const created = _createBotRow(steps);
+        botRow = created.row; botCol = created.col; botDiv = created.bubble;
+        box.appendChild(botRow);
+      } else if (steps.length && botCol && !botCol.querySelector('.cp-tools-details')) {
+        const det = document.createElement('details');
+        det.className = 'cp-tools-details';
+        det.innerHTML = `<summary>Used ${steps.length} tool${steps.length > 1 ? 's' : ''} &middot; View steps</summary><ul>${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ul>`;
+        botCol.insertBefore(det, botDiv);
+      }
       const finalReply = data.reply || fullText || 'Done.';
       if (data.reply && !fullText) {
         botDiv.innerHTML = (window.marked && window.DOMPurify) ? DOMPurify.sanitize(marked.parse(finalReply)) : esc(finalReply);
       }
-      saveChatMsg('customer', 'bot', finalReply);
+      saveChatMsg('customer', 'bot', finalReply, steps);
+      _scrollCp();
       loadCart();
       loadProducts();
       loadMyOrders();
