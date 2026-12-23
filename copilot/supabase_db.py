@@ -450,6 +450,7 @@ class SupabaseDB:
                     "is_fresh": bool(prod.get("is_fresh", False)),
                 }
             )
+        items.sort(key=lambda i: i["sku"])
         delivery_fee = _calc_delivery_fee(subtotal)
         return {
             "items": items,

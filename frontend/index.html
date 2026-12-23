@@ -4,311 +4,424 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>QuickBasket — Fresh Grocery Store &amp; AI Copilot</title>
+  <meta name="theme-color" content="#16A34A" />
+  <link rel="icon" type="image/svg+xml" href='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"%3E%3Crect width="64" height="64" rx="14" fill="%2316A34A"/%3E%3Ccircle cx="32" cy="27" r="10" fill="none" stroke="%23fff" stroke-width="4"/%3E%3Cpath d="M14 31h36l-4 17a4 4 0 0 1-3.9 3H21.9A4 4 0 0 1 18 48l-4-17z" fill="%23fff"/%3E%3Crect x="40" y="42" width="12" height="5" rx="2.5" fill="%23EA580C"/%3E%3C/svg%3E' />
   <script src="/vendor/marked.min.js"></script>
   <script src="/vendor/purify.min.js"></script>
   <style>
     :root {
       --bg: #f8fafc;
       --surface: #ffffff;
-      --surface-alt: #f0fdf4;
+      --surface-alt: #f1f5f9;
       --border: #e2e8f0;
+      --border-strong: #cbd5e1;
       --text: #0f172a;
       --muted: #64748b;
-      --brand: #16A34A;
-      --brand-dark: #15803D;
-      --brand-soft: #F0FDF4;
-      --accent: #FF5A1F;
-      --accent-soft: #FFF1EB;
-      --danger: #ef4444;
+      --brand: #16a34a;
+      --brand-dark: #15803d;
+      --brand-soft: #f0fdf4;
+      --brand-border: #bbf7d0;
+      --accent: #ea580c;
+      --accent-soft: #fff7ed;
+      --danger: #dc2626;
       --danger-soft: #fef2f2;
-      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.04);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 10px 28px -12px rgba(15, 23, 42, 0.10);
+      --shadow-lg: 0 20px 50px -16px rgba(15, 23, 42, 0.16);
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; -webkit-font-smoothing: antialiased; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
     .hidden { display: none !important; }
 
-    /* Auth Gate */
-    .auth-wrap {
-      position: relative; overflow: hidden;
-      min-height: 100vh; display: grid; place-items: center; padding: 24px;
-      background: linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 65%, #FFF1EB 100%);
+    /* ---------- Keyframes (crisp, restrained) ---------- */
+    @keyframes qb-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+    @keyframes qb-fade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes qb-pop { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+    @keyframes qb-shake { 15%, 85% { transform: translateX(-3px); } 30%, 70% { transform: translateX(5px); } 45%, 60% { transform: translateX(-5px); } }
+    @keyframes qb-spin { to { transform: rotate(360deg); } }
+    @keyframes qb-bump { 0% { transform: scale(1); } 45% { transform: scale(1.28); } 100% { transform: scale(1); } }
+    @keyframes qb-bounce { 0%, 80%, 100% { opacity: 0.3; transform: scale(0.85); } 40% { opacity: 1; transform: scale(1.05); } }
+    @keyframes qb-out { to { opacity: 0; transform: translateY(-8px); } }
+    @keyframes qb-slide-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+
+    /* ---------- Logo ---------- */
+    .qb-logo { display: inline-grid; place-items: center; flex-shrink: 0; line-height: 0; }
+    .qb-logo svg { transition: transform 0.28s var(--ease); }
+    .wordmark { font-weight: 800; letter-spacing: -0.025em; line-height: 1.05; color: var(--text); }
+    .wordmark .q { color: var(--accent); }
+    .wordmark .b { color: var(--brand-dark); }
+
+    /* ---------- Splash ---------- */
+    .splash { position: fixed; inset: 0; z-index: 2000; background: #ffffff; display: grid; place-items: center; transition: opacity 0.35s var(--ease), visibility 0.35s; }
+    .splash.gone { opacity: 0; visibility: hidden; }
+    .splash-inner { display: grid; justify-items: center; gap: 12px; animation: qb-pop 0.35s var(--ease) both; }
+
+    /* ---------- Auth (Clean Editorial Split) ---------- */
+    .auth-wrap { position: relative; min-height: 100vh; display: grid; place-items: center; padding: 28px; background: #ffffff; }
+    .auth-shell { width: 100%; max-width: 1040px; display: grid; grid-template-columns: 1.08fr 1fr; gap: 44px; align-items: center; }
+    .auth-showcase { animation: qb-rise 0.55s var(--ease) both; }
+    .auth-showcase .auth-title { animation: qb-rise 0.55s var(--ease) both 0.06s; }
+    .auth-showcase .auth-sub { animation: qb-rise 0.55s var(--ease) both 0.12s; }
+    .auth-showcase .auth-photo { animation: qb-rise 0.55s var(--ease) both 0.18s; }
+    .auth-showcase .auth-metrics { animation: qb-rise 0.55s var(--ease) both 0.24s; }
+    .auth-showcase .wordmark { font-size: 1.4rem; }
+    .auth-title { font-size: clamp(1.9rem, 3.6vw, 2.75rem); line-height: 1.1; letter-spacing: -0.03em; margin: 20px 0 12px; font-weight: 800; color: var(--text); }
+    .auth-sub { color: var(--muted); font-size: 0.98rem; max-width: 440px; line-height: 1.6; margin: 0 0 20px; }
+    .auth-photo {
+      width: 100%; height: 230px; border-radius: 16px; overflow: hidden;
+      border: 1px solid var(--border); background: var(--surface-alt); margin-bottom: 18px;
     }
-    .auth-orb {
-      position: absolute; border-radius: 50%; filter: blur(60px); opacity: 0.45; pointer-events: none;
-      animation: qb-float 9s ease-in-out infinite alternate;
+    .auth-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.6s var(--ease); }
+    .auth-photo:hover img { transform: scale(1.03); }
+    .auth-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .auth-metric {
+      padding: 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--border);
+      transition: border-color 0.25s, transform 0.25s var(--ease);
     }
-    .auth-orb.one { width: 320px; height: 320px; background: #86efac; top: -70px; left: -60px; }
-    .auth-orb.two { width: 280px; height: 280px; background: #fdba74; bottom: -60px; right: -50px; animation-delay: 2s; }
-    .auth-orb.three { width: 220px; height: 220px; background: #bbf7d0; top: 45%; right: 12%; animation-delay: 4s; }
-    @keyframes qb-float {
-      0% { transform: translate(0, 0) scale(1); }
-      100% { transform: translate(28px, -24px) scale(1.12); }
-    }
+    .auth-metric:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .auth-metric strong { display: block; font-size: 0.95rem; color: var(--text); }
+    .auth-metric span { font-size: 0.76rem; color: var(--muted); }
+
     .auth-card {
-      position: relative; z-index: 2;
-      width: 100%; max-width: 420px; background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(12px);
-      border: 1px solid var(--border); border-radius: 22px; padding: 32px; box-shadow: var(--shadow);
+      width: 100%; max-width: 420px; justify-self: center;
+      background: #ffffff; border: 1px solid var(--border); border-radius: 20px; padding: 32px; box-shadow: var(--shadow-lg);
+      animation: qb-rise 0.55s var(--ease) both 0.08s;
     }
-    .auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
-    .brand-logo {
-      width: 40px; height: 40px; border-radius: 12px;
-      background: linear-gradient(135deg, #10b981, #047857);
-      display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 1rem; flex-shrink: 0;
-    }
-    .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--surface-alt); padding: 4px; border-radius: 11px; margin-bottom: 20px; border: 1px solid var(--border); }
-    .auth-tab {
-      border: none; background: transparent; color: var(--muted); padding: 9px; border-radius: 8px;
-      font-weight: 600; cursor: pointer; font-size: 0.88rem;
-    }
-    .auth-tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    .auth-card.shake { animation: qb-shake 0.45s var(--ease) both; }
+    .auth-card.leaving, .auth-showcase.leaving { animation: qb-out 0.3s var(--ease) forwards; }
+    .auth-brand-mini { display: none; align-items: center; gap: 10px; margin-bottom: 18px; }
+    .auth-head h2 { margin: 0; font-size: 1.45rem; letter-spacing: -0.025em; }
+    .auth-head p { margin: 6px 0 20px; color: var(--muted); font-size: 0.88rem; }
+    .auth-head.swap { animation: qb-rise 0.35s var(--ease) both; }
+    .auth-tabs { position: relative; display: grid; grid-template-columns: 1fr 1fr; background: var(--surface-alt); padding: 4px; border-radius: 12px; margin-bottom: 20px; border: 1px solid var(--border); }
+    .auth-tab-indicator { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 9px; background: #ffffff; box-shadow: var(--shadow-sm); transition: transform 0.35s var(--ease); }
+    .auth-tabs[data-mode="signup"] .auth-tab-indicator { transform: translateX(100%); }
+    .auth-tab { position: relative; z-index: 1; border: none; background: transparent; color: var(--muted); padding: 9px; border-radius: 9px; font-weight: 600; cursor: pointer; font-size: 0.88rem; transition: color 0.25s; }
+    .auth-tab.active { color: var(--text); }
+    .collapsible { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 0.35s var(--ease), opacity 0.25s, margin 0.35s var(--ease); }
+    .collapsible > div { overflow: hidden; }
+    .collapsible.collapsed { grid-template-rows: 0fr; opacity: 0; margin-bottom: 0; }
+    .input-wrap { position: relative; }
+    .input-wrap svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: #94a3b8; transition: color 0.2s; pointer-events: none; }
+    .input-wrap input { padding-left: 40px !important; height: 44px; }
+    .input-wrap:focus-within svg { color: var(--brand); }
+    .auth-foot { margin-top: 18px; text-align: center; font-size: 0.78rem; color: var(--muted); }
+    .auth-foot b { color: var(--text); }
+
+    /* ---------- Forms & buttons (Solid, Crisp) ---------- */
     .field { margin-bottom: 14px; }
     .field label { display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 6px; color: var(--muted); }
     input[type="text"], input[type="email"], input[type="password"], input[type="number"], select, textarea {
       width: 100%; padding: 10px 13px; border: 1px solid var(--border); border-radius: 10px;
       background: var(--surface); color: var(--text); font-size: 0.9rem; font-family: inherit;
+      transition: border-color 0.2s, box-shadow 0.2s;
     }
-    input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); border-color: transparent; }
+    input:hover, select:hover, textarea:hover { border-color: var(--border-strong); }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.12); }
 
     .btn {
-      padding: 10px 16px; border: none; border-radius: 10px; cursor: pointer; font-weight: 600;
-      font-size: 0.88rem; background: var(--brand); color: #fff;
+      position: relative; padding: 10px 16px; border: none; border-radius: 10px; cursor: pointer; font-weight: 600;
+      font-size: 0.88rem; color: #ffffff; background: var(--brand);
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background 0.2s, transform 0.2s var(--ease);
     }
-    .btn:hover:not(:disabled) { background: var(--brand-dark); }
+    .btn:hover:not(:disabled) { background: var(--brand-dark); transform: translateY(-1px); }
+    .btn:active:not(:disabled) { transform: scale(0.985); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn.secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
-    .btn.secondary:hover:not(:disabled) { background: var(--surface-alt); }
-    .btn.danger { background: var(--danger); color: #fff; }
+    .btn.secondary:hover:not(:disabled) { background: var(--surface-alt); border-color: var(--border-strong); }
+    .btn.accent { background: var(--accent); color: #ffffff; }
+    .btn.accent:hover:not(:disabled) { background: #c2410c; }
+    .btn.danger { background: var(--danger); color: #ffffff; }
+    .btn.danger:hover:not(:disabled) { background: #b91c1c; }
     .btn.sm { padding: 7px 12px; font-size: 0.82rem; border-radius: 9px; }
     .btn.full { width: 100%; }
+    .btn.lg { height: 46px; font-size: 0.94rem; }
+    .btn.loading { color: transparent !important; pointer-events: none; }
+    .btn.loading::before { content: ""; position: absolute; width: 17px; height: 17px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.45); border-top-color: #fff; animation: qb-spin 0.65s linear infinite; }
 
-    .alert { padding: 11px 14px; border-radius: 10px; font-size: 0.85rem; margin-bottom: 14px; }
+    .alert { padding: 11px 14px; border-radius: 10px; font-size: 0.85rem; margin-bottom: 14px; animation: qb-rise 0.3s var(--ease) both; }
     .alert.error { background: var(--danger-soft); color: var(--danger); border: 1px solid #fecaca; }
-    .alert.success { background: var(--brand-soft); color: var(--brand-dark); border: 1px solid #a7f3d0; }
+    .alert.success { background: var(--brand-soft); color: var(--brand-dark); border: 1px solid var(--brand-border); }
 
-    /* Modern White Top Header */
+    /* ---------- Header ---------- */
+    .promo-strip { background: var(--text); color: #f8fafc; font-size: 0.78rem; font-weight: 600; text-align: center; padding: 7px 16px; letter-spacing: 0.01em; }
+    .promo-strip span.hl { color: #fb923c; font-weight: 700; }
     .site-header {
-      position: sticky; top: 0; z-index: 50; background: rgba(255, 255, 255, 0.96);
-      border-bottom: 1px solid var(--border); padding: 12px 24px;
+      position: sticky; top: 0; z-index: 50; background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border); padding: 11px 24px;
       display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      transition: box-shadow 0.25s;
     }
-    .header-left { display: flex; align-items: center; gap: 12px; cursor: pointer; }
-    .header-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .site-header.scrolled { box-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.16); }
+    .header-left { display: flex; align-items: center; gap: 11px; cursor: pointer; }
+    .header-left:hover .qb-logo svg { transform: scale(1.04); }
+    .header-nav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
     .nav-btn {
-      background: transparent; border: 1px solid transparent; color: var(--muted);
-      padding: 8px 14px; border-radius: 10px; cursor: pointer; font-size: 0.86rem; font-weight: 600;
-      display: inline-flex; align-items: center; gap: 7px;
+      position: relative; background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 8px 13px; border-radius: 10px; cursor: pointer; font-size: 0.86rem; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 7px; transition: color 0.2s, background 0.2s;
     }
-    .nav-btn:hover { background: var(--surface-alt); color: var(--text); }
-    .nav-btn.active { background: var(--brand-soft); color: var(--brand); border-color: #bbf7d0; }
-    .nav-btn.copilot-btn { background: var(--accent); color: #fff; }
-    .nav-btn.copilot-btn:hover { background: #e64a12; color: #fff; }
-    .nav-btn.copilot-btn.active { background: var(--text); color: #fff; border-color: var(--text); }
-    .pill { background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 0.72rem; font-weight: 700; }
-    .speed-badge {
-      display: inline-flex; align-items: center; gap: 5px; background: var(--accent-soft);
-      color: var(--accent); border: 1px solid #fed7aa; padding: 4px 10px;
-      border-radius: 999px; font-size: 0.76rem; font-weight: 700; margin-bottom: 10px;
-    }
-
+    .nav-btn:hover { color: var(--text); background: var(--surface-alt); }
+    .nav-btn.active { color: var(--brand-dark); background: var(--brand-soft); border-color: var(--brand-border); }
+    .nav-btn.copilot-btn { background: var(--text); color: #ffffff; }
+    .nav-btn.copilot-btn:hover { background: #1e293b; color: #ffffff; }
+    .nav-btn.copilot-btn.active { background: var(--brand); color: #ffffff; border-color: var(--brand); }
+    .pill { background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 0.72rem; font-weight: 700; display: inline-block; }
+    .pill.bump { animation: qb-bump 0.4s var(--ease); }
     .header-right { display: flex; align-items: center; gap: 10px; }
-    .avatar-btn {
-      display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px;
-      border-radius: 999px; border: 1px solid var(--border); background: var(--surface); cursor: pointer;
-      font-size: 0.84rem; font-weight: 600; color: var(--text);
-    }
+    .avatar-btn { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: 0.84rem; font-weight: 600; color: var(--text); transition: border-color 0.2s; }
+    .avatar-btn:hover { border-color: var(--border-strong); }
     .avatar-btn.active { border-color: var(--brand); background: var(--brand-soft); }
-    .avatar-circle {
-      width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: #fff;
-      display: grid; place-items: center; font-size: 0.78rem; font-weight: 800;
-    }
+    .avatar-circle { width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 0.78rem; font-weight: 700; flex-shrink: 0; }
 
-    /* Content */
+    /* ---------- Layout & panels ---------- */
     .main-wrap { max-width: 1180px; margin: 0 auto; padding: 24px; }
     .panel { display: none; }
     .panel.active { display: block; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 22px; box-shadow: var(--shadow); margin-bottom: 18px; }
+    .panel.active > * { animation: qb-rise 0.4s var(--ease) both; }
+    .panel.active > *:nth-child(2) { animation-delay: 0.04s; }
+    .panel.active > *:nth-child(3) { animation-delay: 0.08s; }
+    .panel.active > *:nth-child(n+4) { animation-delay: 0.12s; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 22px; box-shadow: var(--shadow-sm); margin-bottom: 18px; transition: border-color 0.2s, box-shadow 0.2s; }
+    .card:hover { border-color: var(--border-strong); }
+    h2 { letter-spacing: -0.02em; }
 
-    /* Hero Banner */
+    /* ---------- Store hero (Real-life photo) ---------- */
     .hero {
-      background: linear-gradient(120deg, #ffffff 0%, #ecfdf5 100%);
-      border: 1px solid #d1fae5; border-radius: 18px; padding: 24px 28px;
-      display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap;
-      margin-bottom: 20px; box-shadow: var(--shadow);
+      background: #ffffff; border: 1px solid var(--border); border-radius: 18px; padding: 22px 26px;
+      display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 24px; align-items: center;
+      margin-bottom: 18px; box-shadow: var(--shadow-sm);
     }
-    .hero h1 { margin: 0 0 6px; font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; }
-    .hero p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+    .hero-kicker { display: inline-block; font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--brand-dark); background: var(--brand-soft); border: 1px solid var(--brand-border); padding: 4px 10px; border-radius: 999px; margin-bottom: 10px; }
+    .hero h1 { margin: 0 0 6px; font-size: 1.55rem; font-weight: 800; letter-spacing: -0.025em; }
+    .hero p { margin: 0; color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
+    .hero-photo { height: 140px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-alt); }
+    .hero-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.6s var(--ease); }
+    .hero:hover .hero-photo img { transform: scale(1.03); }
 
-    /* Storefront */
-    .store-toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+    /* ---------- Storefront ---------- */
+    .store-toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 18px; background: var(--surface); border: 1px solid var(--border); padding: 14px 18px; border-radius: 16px; }
     .cat-pills { display: flex; gap: 6px; flex-wrap: wrap; }
-    .cat-pill {
-      padding: 8px 15px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
-      color: var(--muted); font-size: 0.83rem; font-weight: 600; cursor: pointer;
-    }
-    .cat-pill.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .cat-pill { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 0.83rem; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+    .cat-pill:hover { border-color: var(--border-strong); color: var(--text); }
+    .cat-pill.active { background: var(--text); color: #ffffff; border-color: var(--text); }
     .prod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 16px; }
-    .promo-strip {
-      background: #0F172A; color: #F8FAFC; font-size: 0.78rem; font-weight: 600;
-      text-align: center; padding: 7px 16px; letter-spacing: 0.01em;
-    }
-    .promo-strip span { color: #FF5A1F; font-weight: 800; }
     .prod-card {
       background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); display: flex; flex-direction: column; gap: 10px;
+      box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 10px;
+      transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease), border-color 0.2s;
     }
-    .prod-card:hover { border-color: #cbd5e1; }
-    .prod-visual {
-      height: 88px; border-radius: 12px; display: flex; align-items: center; justify-content: space-between;
-      padding: 12px 14px; position: relative;
-    }
-    .prod-visual.fresh { background: #F0FDF4; color: #16A34A; }
-    .prod-visual.grocery { background: #FFF7ED; color: #EA580C; }
-    .prod-visual.electronics { background: #EFF6FF; color: #2563EB; }
-    .prod-visual.household { background: #F8FAFC; color: #475569; }
-    .prod-cat-tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.85; }
+    .prod-card.enter { animation: qb-rise 0.4s var(--ease) both; animation-delay: calc(var(--i, 0) * 30ms); }
+    .prod-card:hover { transform: translateY(-3px); border-color: var(--border-strong); box-shadow: var(--shadow); }
+    .prod-visual { height: 120px; border-radius: 12px; position: relative; overflow: hidden; background: var(--surface-alt); border: 1px solid var(--border); }
+    .prod-visual img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.45s var(--ease); }
+    .prod-card:hover .prod-visual img { transform: scale(1.04); }
+    .prod-cat-chip { position: absolute; top: 8px; left: 8px; background: rgba(255, 255, 255, 0.94); color: var(--text); padding: 3px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; border: 1px solid var(--border); }
+    .prod-fresh-chip { position: absolute; top: 8px; right: 8px; background: var(--brand-soft); color: var(--brand-dark); padding: 3px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 700; border: 1px solid var(--brand-border); }
     .stepper { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--surface); }
-    .stepper button { border: none; background: transparent; padding: 6px 10px; cursor: pointer; font-weight: 700; color: var(--text); font-size: 0.9rem; }
+    .stepper button { border: none; background: transparent; padding: 6px 10px; cursor: pointer; font-weight: 700; color: var(--text); font-size: 0.9rem; transition: background 0.15s, transform 0.15s var(--ease); }
     .stepper button:hover:not(:disabled) { background: var(--surface-alt); }
-    .stepper input { width: 38px !important; border: none !important; text-align: center; padding: 5px 0 !important; font-weight: 700; background: transparent !important; }
-    .prod-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-    .badge { padding: 3px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
-    .badge.fresh { background: var(--brand-soft); color: var(--brand-dark); border: 1px solid #a7f3d0; }
+    .stepper button:active:not(:disabled) { transform: scale(0.88); }
+    .stepper input { width: 38px !important; border: none !important; text-align: center; padding: 5px 0 !important; font-weight: 700; background: transparent !important; box-shadow: none !important; }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; }
+    .badge.fresh { background: var(--brand-soft); color: var(--brand-dark); border: 1px solid var(--brand-border); }
     .badge.stock { background: var(--surface-alt); color: var(--muted); border: 1px solid var(--border); }
-    .badge.out { background: var(--danger-soft); color: var(--danger); }
-    .prod-price { font-size: 1.18rem; font-weight: 800; color: var(--brand-dark); }
+    .badge.out { background: var(--danger-soft); color: var(--danger); border: 1px solid #fecaca; }
+    .prod-price { font-size: 1.15rem; font-weight: 800; color: var(--text); letter-spacing: -0.02em; }
     .qty-row { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 6px; }
     .qty-input { width: 68px !important; text-align: center; padding: 7px !important; }
+    .fly-dot { position: fixed; z-index: 3000; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--brand); pointer-events: none; }
 
-    /* Cart & Checkout */
+    /* ---------- Cart & orders ---------- */
     .cart-layout { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
     @media (max-width: 860px) { .cart-layout { grid-template-columns: 1fr; } }
-    .cart-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+    .cart-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 8px; border-bottom: 1px solid var(--border); border-radius: 8px; transition: background 0.2s, transform 0.2s var(--ease); animation: qb-slide-in 0.3s var(--ease) both; }
+    .cart-item:hover { background: var(--bg); transform: translateX(2px); }
     .cart-item:last-child { border-bottom: none; }
     .summary-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 0.92rem; }
     .summary-total { font-size: 1.12rem; font-weight: 800; border-top: 1px solid var(--border); padding-top: 10px; margin-top: 6px; }
-
-    /* Order Timeline */
     .timeline { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0; }
-    .step { padding: 10px; border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--border); text-align: center; font-size: 0.78rem; font-weight: 600; color: var(--muted); text-transform: capitalize; }
+    .step { padding: 10px; border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--border); text-align: center; font-size: 0.78rem; font-weight: 600; color: var(--muted); text-transform: capitalize; transition: all 0.3s var(--ease); }
     .step.done { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-dark); }
 
-    /* Profile */
+    /* ---------- Profile & stats ---------- */
     .profile-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 18px; }
     @media (max-width: 820px) { .profile-grid { grid-template-columns: 1fr; } }
     .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }
     .stat-box { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 12px; padding: 12px; text-align: center; }
-    .stat-val { font-size: 1.25rem; font-weight: 800; color: var(--brand-dark); }
+    .stat-val { font-size: 1.28rem; font-weight: 800; color: var(--text); letter-spacing: -0.02em; }
     .stat-lbl { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
 
-    /* Chat */
-    .chat-box {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
-      box-shadow: var(--shadow); display: flex; flex-direction: column; height: calc(100vh - 165px); min-height: 480px; overflow: hidden;
-    }
-    .chat-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: var(--surface-alt); }
-    .chat-msgs { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
-    .msg { max-width: 78%; padding: 11px 15px; border-radius: 14px; font-size: 0.92rem; line-height: 1.5; }
-    .msg.user { align-self: flex-end; background: var(--brand); color: #fff; border-bottom-right-radius: 4px; }
+    /* ---------- Staff & Admin (Clean White, Left Accent) ---------- */
+    .portal-hero { background: #ffffff; border: 1px solid var(--border); border-left: 4px solid var(--brand); }
+    .portal-hero.admin { border-left-color: var(--accent); }
+    .portal-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--brand-dark); font-weight: 700; }
+    .portal-hero.admin .portal-kicker { color: var(--accent); }
+    .portal-hero h1 { margin: 4px 0 0; font-size: 1.45rem; letter-spacing: -0.025em; }
+    .kpi { margin: 0; padding: 18px; text-align: center; transition: transform 0.25s var(--ease), border-color 0.2s; }
+    .kpi:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+
+    /* ---------- Chat ---------- */
+    .chat-box { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; height: calc(100vh - 175px); min-height: 480px; overflow: hidden; }
+    .chat-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: var(--surface); gap: 10px; flex-wrap: wrap; }
+    .chat-msgs { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth; }
+    .msg { max-width: 78%; padding: 11px 15px; border-radius: 14px; font-size: 0.92rem; line-height: 1.5; animation: qb-rise 0.25s var(--ease) both; }
+    .msg.user { align-self: flex-end; background: var(--brand); color: #ffffff; border-bottom-right-radius: 4px; }
     .msg.bot { align-self: flex-start; background: var(--surface-alt); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
-    .chat-chips { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--surface-alt); }
-    .chip { font-size: 0.78rem; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font-weight: 500; }
+    .chat-chips { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg); }
+    .chip { font-size: 0.78rem; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font-weight: 500; transition: border-color 0.2s, color 0.2s; }
     .chip:hover { border-color: var(--brand); color: var(--brand-dark); }
     .chat-form { display: flex; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); }
-
-    .toast {
-      position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff;
-      padding: 12px 18px; border-radius: 12px; font-size: 0.88rem; font-weight: 600;
-      box-shadow: 0 10px 25px rgba(0,0,0,0.22); z-index: 999;
-    }
+    .online-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); margin-right: 6px; }
     .thinking-dots { display: inline-flex; gap: 5px; align-items: center; padding: 4px 2px; }
-    .thinking-dots span {
-      width: 8px; height: 8px; border-radius: 50%; background: var(--brand);
-      animation: qb-bounce 1s infinite ease-in-out;
-    }
+    .thinking-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: qb-bounce 1s infinite ease-in-out; }
     .thinking-dots span:nth-child(2) { animation-delay: 0.15s; }
     .thinking-dots span:nth-child(3) { animation-delay: 0.3s; }
-    @keyframes qb-bounce {
-      0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
-      40% { opacity: 1; transform: scale(1.1); }
-    }
-    .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5);
-      display: grid; place-items: center; padding: 20px; z-index: 1000;
-    }
-    .modal-card {
-      width: 100%; max-width: 500px; background: var(--surface); border: 1px solid var(--border);
-      border-radius: 18px; padding: 22px; box-shadow: var(--shadow); max-height: 85vh; overflow-y: auto;
-    }
+
+    /* ---------- Toast & modals ---------- */
+    .toast { position: fixed; bottom: 22px; right: 22px; display: flex; align-items: center; gap: 10px; background: var(--text); color: #ffffff; padding: 12px 18px; border-radius: 12px; font-size: 0.88rem; font-weight: 600; box-shadow: var(--shadow-lg); z-index: 999; transform: translateY(16px); opacity: 0; pointer-events: none; transition: transform 0.3s var(--ease), opacity 0.25s; }
+    .toast.show { transform: none; opacity: 1; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(4px); display: grid; place-items: center; padding: 20px; z-index: 1000; animation: qb-fade 0.2s ease both; }
+    .modal-card { width: 100%; max-width: 500px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 24px; box-shadow: var(--shadow-lg); max-height: 85vh; overflow-y: auto; animation: qb-pop 0.28s var(--ease) both; }
+    .modal-card.wide { max-width: 720px; padding: 0; overflow: hidden; }
+    .detail-grid { display: grid; grid-template-columns: 1fr 1.15fr; }
+    .detail-media { position: relative; background: var(--surface-alt); min-height: 290px; overflow: hidden; }
+    .detail-media img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.6s var(--ease); }
+    .detail-media:hover img { transform: scale(1.04); }
+    .detail-body { padding: 24px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; max-height: 82vh; }
+    .detail-close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: #ffffff; color: var(--text); font-size: 1.1rem; font-weight: 700; cursor: pointer; display: grid; place-items: center; z-index: 2; transition: background 0.15s, transform 0.15s; }
+    .detail-close:hover { background: var(--surface-alt); transform: scale(1.06); }
+    .detail-specs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .detail-spec { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+    .detail-spec small { display: block; font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+    .detail-spec strong { font-size: 0.84rem; color: var(--text); }
+    .detail-desc { font-size: 0.88rem; color: #334155; line-height: 1.55; margin: 0; }
+    .detail-note { font-size: 0.78rem; color: var(--muted); background: var(--brand-soft); border: 1px solid var(--brand-border); padding: 8px 10px; border-radius: 9px; }
+    .prod-title { font-weight: 700; font-size: 0.96rem; line-height: 1.3; cursor: pointer; transition: color 0.15s; }
+    .prod-title:hover { color: var(--brand-dark); }
+    .prod-visual { cursor: pointer; }
+    .prod-quick { position: absolute; bottom: 8px; right: 8px; background: rgba(15, 23, 42, 0.78); color: #ffffff; padding: 3px 9px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; opacity: 0; transform: translateY(4px); transition: opacity 0.2s, transform 0.2s var(--ease); }
+    .prod-card:hover .prod-quick { opacity: 1; transform: none; }
+    @media (max-width: 680px) { .detail-grid { grid-template-columns: 1fr; } .detail-media { min-height: 200px; max-height: 230px; } }
     .picker-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
     .picker-row:last-child { border-bottom: none; }
+    .success-ring { width: 52px; height: 52px; border-radius: 50%; background: var(--brand-soft); color: var(--brand-dark); border: 1px solid var(--brand-border); display: grid; place-items: center; margin: 0 auto 14px; font-size: 1.4rem; font-weight: 800; }
+
+    /* ---------- Responsive ---------- */
+    @media (max-width: 920px) {
+      .auth-shell { grid-template-columns: 1fr; gap: 0; }
+      .auth-showcase { display: none; }
+      .auth-brand-mini { display: flex; }
+      .auth-card { padding: 26px 22px; }
+      .hero { grid-template-columns: 1fr; }
+      .hero-photo { display: none; }
+    }
+    @media (max-width: 480px) {
+      .main-wrap { padding: 14px; }
+      .site-header { padding: 10px 14px; }
+      .msg { max-width: 90%; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+    }
   </style>
 </head>
 <body>
 
+  <!-- SPLASH -->
+  <div id="splash" class="splash" aria-hidden="true">
+    <div class="splash-inner">
+      <span class="qb-logo" data-size="72" data-animated="1"></span>
+      <div class="wordmark" style="font-size:1.5rem;"><span class="q">Quick</span><span class="b">Basket</span></div>
+    </div>
+  </div>
+
   <!-- AUTH GATE -->
-  <div id="authView" class="auth-wrap hidden">
-    <div class="auth-orb one"></div>
-    <div class="auth-orb two"></div>
-    <div class="auth-orb three"></div>
-    <div class="auth-card">
-      <div class="auth-brand">
-        <svg width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="QuickBasket Logo">
-          <rect width="44" height="44" rx="12" fill="#F0FDF4" stroke="#BBF7D0"/>
-          <path d="M11 19H33L30.2 32.5C29.9 34 28.6 35 27.1 35H16.9C15.4 35 14.1 34 13.8 32.5L11 19Z" fill="#16A34A"/>
-          <path d="M16 19L19.5 11.5M28 19L24.5 11.5" stroke="#16A34A" stroke-width="2.4" stroke-linecap="round"/>
-          <path d="M23.5 21L18.5 27H22.2L20.8 32.5L26 26.2H22.2L23.5 21Z" fill="#FF5A1F"/>
-        </svg>
-        <div>
-          <div style="font-size:1.25rem;font-weight:800;letter-spacing:-0.02em;">
-            <span style="color:#FF5A1F;">Quick</span><span style="color:#16A34A;">Basket</span>
+  <div id="authView" class="auth-wrap auth-stage hidden">
+    <div class="auth-shell">
+      <section class="auth-showcase" id="authShowcase">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span class="qb-logo" data-size="52" data-animated="1"></span>
+          <div>
+            <div class="wordmark"><span class="q">Quick</span><span class="b">Basket</span></div>
+            <div style="font-size:0.8rem;color:var(--muted);font-weight:600;">Karachi Grocery Store &amp; AI Copilot</div>
           </div>
-          <div style="font-size:0.8rem;color:var(--muted);">Karachi Grocery Store &amp; AI Copilot</div>
         </div>
-      </div>
+        <h1 class="auth-title">Fresh groceries, delivered to your door in 15 minutes.</h1>
+        <p class="auth-sub">Shop fresh produce, pantry staples and household essentials across Karachi, with an AI Copilot that speaks English, Roman Urdu and Urdu.</p>
+        <div class="auth-photo">
+          <img src="/images/auth-market.jpg" alt="Fresh organic groceries and produce aisle" loading="eager" onerror="this.parentElement.style.display='none'" />
+        </div>
+        <div class="auth-metrics">
+          <div class="auth-metric"><strong>15-Min Express</strong><span>Karachi-wide delivery</span></div>
+          <div class="auth-metric"><strong>Staff-Approved</strong><span>Verified refund protection</span></div>
+          <div class="auth-metric"><strong>AI Copilot</strong><span>English &amp; Urdu support</span></div>
+        </div>
+      </section>
 
-      <div class="auth-tabs">
-        <button class="auth-tab active" id="tabLoginBtn" onclick="switchAuthTab('login')">Login</button>
-        <button class="auth-tab" id="tabSignupBtn" onclick="switchAuthTab('signup')">Sign Up</button>
-      </div>
+      <section class="auth-card" id="authCard">
+        <div class="auth-brand-mini">
+          <span class="qb-logo" data-size="40" data-animated="1"></span>
+          <div class="wordmark" style="font-size:1.2rem;"><span class="q">Quick</span><span class="b">Basket</span></div>
+        </div>
+        <div class="auth-head" id="authHead">
+          <h2 id="authHeading">Welcome back</h2>
+          <p id="authSubheading">Login to continue shopping fresh.</p>
+        </div>
 
-      <div id="authAlert" class="alert hidden"></div>
+        <div class="auth-tabs" id="authTabs" data-mode="login">
+          <span class="auth-tab-indicator" id="authTabIndicator"></span>
+          <button class="auth-tab active" id="tabLoginBtn" type="button" onclick="switchAuthTab('login')">Login</button>
+          <button class="auth-tab" id="tabSignupBtn" type="button" onclick="switchAuthTab('signup')">Sign Up</button>
+        </div>
 
-      <form id="authForm" onsubmit="submitAuth(event)">
-        <div class="field hidden" id="fullNameWrap">
-          <label for="authName">Full Name</label>
-          <input type="text" id="authName" placeholder="e.g. Zain Asif" />
-        </div>
-        <div class="field">
-          <label for="authEmail">Email</label>
-          <input type="email" id="authEmail" required placeholder="you@example.com" />
-        </div>
-        <div class="field">
-          <label for="authPass">Password</label>
-          <input type="password" id="authPass" required minlength="6" placeholder="Min 6 characters" />
-        </div>
-        <button type="submit" class="btn full" id="authSubmitBtn">Login to Store</button>
-      </form>
+        <div id="authAlert" class="alert hidden"></div>
+
+        <form id="authForm" onsubmit="submitAuth(event)">
+          <div class="field collapsible collapsed" id="fullNameWrap">
+            <div>
+              <label for="authName">Full Name</label>
+              <div class="input-wrap">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+                <input type="text" id="authName" placeholder="e.g. Zain Asif" />
+              </div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="authEmail">Email</label>
+            <div class="input-wrap">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 7l9 6 9-6"/></svg>
+              <input type="email" id="authEmail" required placeholder="you@example.com" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="authPass">Password</label>
+            <div class="input-wrap">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="3"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+              <input type="password" id="authPass" required minlength="6" placeholder="Min 6 characters" />
+            </div>
+          </div>
+          <button type="submit" class="btn full lg" id="authSubmitBtn">Login to Store</button>
+        </form>
+        <div class="auth-foot">Secured by <b>QuickBasket</b> &middot; Customers, Staff &amp; CEO use the same login</div>
+      </section>
     </div>
   </div>
 
   <!-- MODERN WHITE-THEME STOREFRONT APP -->
   <div id="appView" class="hidden">
-    <div class="promo-strip"><span>15-MIN EXPRESS</span> &bull; Fresh Groceries Across Karachi &bull; Flat Rs 100 Delivery</div>
-    <header class="site-header">
+    <div class="promo-strip"><span class="hl">15-MIN EXPRESS</span> &bull; Fresh Groceries Across Karachi &bull; Flat Rs 100 Delivery</div>
+    <header class="site-header" id="siteHeader">
       <div class="header-left" onclick="showPanel('store', document.querySelector('[data-panel=store]'))">
-        <svg width="38" height="38" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="QuickBasket Logo">
-          <rect width="44" height="44" rx="12" fill="#F0FDF4" stroke="#BBF7D0"/>
-          <path d="M11 19H33L30.2 32.5C29.9 34 28.6 35 27.1 35H16.9C15.4 35 14.1 34 13.8 32.5L11 19Z" fill="#16A34A"/>
-          <path d="M16 19L19.5 11.5M28 19L24.5 11.5" stroke="#16A34A" stroke-width="2.4" stroke-linecap="round"/>
-          <path d="M23.5 21L18.5 27H22.2L20.8 32.5L26 26.2H22.2L23.5 21Z" fill="#FF5A1F"/>
-        </svg>
+        <span class="qb-logo" data-size="40"></span>
         <div>
-          <div style="font-weight:800;font-size:1.08rem;line-height:1.1;letter-spacing:-0.02em;">
-            <span style="color:#FF5A1F;">Quick</span><span style="color:#16A34A;">Basket</span>
-          </div>
-          <div style="font-size:0.72rem;color:var(--muted);">Karachi Fresh Store</div>
+          <div class="wordmark" style="font-size:1.12rem;"><span class="q">Quick</span><span class="b">Basket</span></div>
+          <div style="font-size:0.72rem;color:var(--muted);font-weight:600;">Karachi Fresh Store</div>
         </div>
       </div>
 
@@ -321,7 +434,7 @@
         <button class="nav-btn cust-nav" data-panel="refund" onclick="showPanel('refund', this)">Refunds</button>
         <button class="nav-btn copilot-btn cust-nav" data-panel="copilot" onclick="showPanel('copilot', this)">AI Copilot</button>
         <button class="nav-btn hidden" id="navStaffBtn" data-panel="staff" onclick="showPanel('staff', this)">Staff Portal</button>
-        <button class="nav-btn hidden" id="navAdminBtn" data-panel="admin" onclick="showPanel('admin', this)" style="border-color:#fed7aa;color:#ea580c;">CEO Admin Panel</button>
+        <button class="nav-btn hidden" id="navAdminBtn" data-panel="admin" onclick="showPanel('admin', this)">CEO Admin Panel</button>
       </nav>
 
       <div class="header-right">
@@ -336,7 +449,17 @@
     <main class="main-wrap">
       <!-- STOREFRONT PANEL -->
       <section id="panel-store" class="panel active">
-        <div class="store-toolbar" style="background:var(--surface);border:1px solid var(--border);padding:14px 18px;border-radius:16px;">
+        <div class="hero">
+          <div>
+            <span class="hero-kicker">15-Min Express Delivery</span>
+            <h1>Fresh picks, delivered fast.</h1>
+            <p>Browse every aisle across Karachi, or ask the AI Copilot to build your cart in seconds.</p>
+          </div>
+          <div class="hero-photo">
+            <img src="/images/hero-produce.jpg" alt="Fresh fruits and vegetables" loading="lazy" onerror="this.parentElement.style.display='none'" />
+          </div>
+        </div>
+        <div class="store-toolbar">
           <input type="text" id="storeSearch" placeholder="Search fresh milk, basmati rice, LED bulbs, biscuits..." style="max-width:380px;background:#F8FAFC;" oninput="loadProducts()" />
           <div class="cat-pills">
             <button class="cat-pill active" onclick="setCategory('', this)">All Aisles</button>
@@ -429,7 +552,7 @@
           <div class="chat-head">
             <div>
               <strong>QuickBasket AI Copilot</strong>
-              <span class="badge fresh" style="margin-left:8px;">Online</span>
+              <span class="badge fresh" style="margin-left:8px;"><span class="online-dot"></span>Online</span>
             </div>
             <div style="display:flex;align-items:center;gap:10px;">
               <span style="font-size:0.8rem;color:var(--muted);">Orders, Cart, Tracking &amp; Refunds</span>
@@ -485,11 +608,11 @@
       </section>
       <!-- STAFF PORTAL PANEL -->
       <section id="panel-staff" class="panel">
-        <div class="card" style="background:linear-gradient(120deg,#1e293b,#334155);color:#fff;border:none;">
+        <div class="card portal-hero">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div>
-              <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;font-weight:700;">QuickBasket Operations Hub</div>
-              <h1 style="margin:4px 0 0;font-size:1.35rem;">Staff Portal &amp; Order Dispatch</h1>
+              <div class="portal-kicker">QuickBasket Operations Hub</div>
+              <h1>Staff Portal &amp; Order Dispatch</h1>
             </div>
             <button class="btn secondary sm" onclick="loadStaffPortal()">Refresh All</button>
           </div>
@@ -526,7 +649,7 @@
               <h2 style="margin:0;">Store Inventory &amp; Out-of-Stock List</h2>
               <div style="font-size:0.82rem;color:var(--muted);">Tick out-of-stock / low-stock items and transfer to Admin (CEO) to order.</div>
             </div>
-            <button class="btn" style="background:var(--accent);" onclick="transferRestockToCEO()">Transfer Ticked to Admin (CEO)</button>
+            <button class="btn accent" onclick="transferRestockToCEO()">Transfer Ticked to Admin (CEO)</button>
           </div>
           <div id="staffInventoryList"></div>
         </div>
@@ -547,20 +670,20 @@
 
       <!-- ADMIN (CEO) PANEL -->
       <section id="panel-admin" class="panel">
-        <div class="card" style="background:linear-gradient(120deg,#0f172a,#1e293b);color:#fff;border:none;">
+        <div class="card portal-hero admin">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div>
-              <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;color:#fbbf24;font-weight:700;">Executive Command Center</div>
-              <h1 style="margin:4px 0 0;font-size:1.35rem;">CEO Admin Panel</h1>
+              <div class="portal-kicker">Executive Command Center</div>
+              <h1>CEO Admin Panel</h1>
             </div>
-            <button class="btn sm" style="background:#FF5A1F;" onclick="loadAdminStats();loadAdminRestocks();loadAdminRefunds();">Refresh KPIs</button>
+            <button class="btn sm accent" onclick="loadAdminStats();loadAdminRestocks();loadAdminRefunds();">Refresh KPIs</button>
           </div>
         </div>
         <div class="stat-row" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-top:0;margin-bottom:18px;">
-          <div class="card" style="margin:0;padding:16px;text-align:center;"><div class="stat-val" id="kpiRevenue">Rs 0</div><div class="stat-lbl">Total Revenue</div></div>
-          <div class="card" style="margin:0;padding:16px;text-align:center;"><div class="stat-val" id="kpiOrders">0</div><div class="stat-lbl">Total Orders</div></div>
-          <div class="card" style="margin:0;padding:16px;text-align:center;"><div class="stat-val" id="kpiStaff">0</div><div class="stat-lbl">Staff &amp; Admin</div></div>
-          <div class="card" style="margin:0;padding:16px;text-align:center;"><div class="stat-val" style="color:var(--accent);" id="kpiOut">0</div><div class="stat-lbl">Out of Stock</div></div>
+          <div class="card kpi"><div class="stat-val" id="kpiRevenue">Rs 0</div><div class="stat-lbl">Total Revenue</div></div>
+          <div class="card kpi"><div class="stat-val" id="kpiOrders">0</div><div class="stat-lbl">Total Orders</div></div>
+          <div class="card kpi"><div class="stat-val" id="kpiStaff">0</div><div class="stat-lbl">Staff &amp; Admin</div></div>
+          <div class="card kpi"><div class="stat-val" style="color:var(--accent);" id="kpiOut">0</div><div class="stat-lbl">Out of Stock</div></div>
         </div>
 
         <div class="profile-grid" style="margin-bottom:18px;">
@@ -595,7 +718,7 @@
                 <div class="field"><label>Price (Rs)</label><input type="number" id="newProdPrice" required min="1" placeholder="250" /></div>
                 <div class="field"><label>Initial Stock</label><input type="number" id="newProdStock" required min="0" value="25" /></div>
               </div>
-              <button type="submit" class="btn full" style="background:var(--accent);">Add Product</button>
+              <button type="submit" class="btn full accent">Add Product</button>
             </form>
           </div>
         </div>
@@ -646,17 +769,50 @@
     </div>
   </div>
 
+  <!-- PRODUCT DETAILS MODAL -->
+  <div id="productDetailModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeProductDetail()">
+    <div class="modal-card wide" style="position:relative;">
+      <button type="button" class="detail-close" aria-label="Close product details" onclick="closeProductDetail()">&times;</button>
+      <div class="detail-grid">
+        <div class="detail-media">
+          <img id="detailImg" src="" alt="" />
+          <span class="prod-cat-chip" id="detailCat" style="top:12px;left:12px;"></span>
+        </div>
+        <div class="detail-body">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-right:28px;">
+            <span class="badge stock" id="detailSku"></span>
+            <span class="badge fresh hidden" id="detailFresh">15-Min Fresh</span>
+            <span class="badge" id="detailStockBadge"></span>
+          </div>
+          <h2 id="detailName" style="margin:0;font-size:1.3rem;"></h2>
+          <div id="detailPrice" style="font-size:1.35rem;font-weight:800;color:var(--brand-dark);"></div>
+          <p class="detail-desc" id="detailDesc"></p>
+          <div class="detail-specs" id="detailSpecs"></div>
+          <div class="detail-note" id="detailPolicy"></div>
+          <div class="qty-row" style="margin-top:auto;padding-top:8px;">
+            <div class="stepper">
+              <button type="button" id="detailMinus" onclick="stepDetailQty(-1)">-</button>
+              <input type="number" id="detailQty" value="1" min="1" max="25" />
+              <button type="button" id="detailPlus" onclick="stepDetailQty(1)">+</button>
+            </div>
+            <button type="button" class="btn" style="flex:1;" id="detailAddBtn" onclick="addFromDetail(this)">Add to Cart</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- REFUND APPROVED NOTIFICATION MODAL -->
   <div id="refundNoticeModal" class="modal-backdrop hidden">
     <div class="modal-card" style="text-align:center;">
-      <div style="width:52px;height:52px;border-radius:50%;background:#F0FDF4;color:#16A34A;display:grid;place-items:center;margin:0 auto 12px;font-size:1.5rem;font-weight:800;">&#10003;</div>
+      <div class="success-ring">&#10003;</div>
       <h2 style="margin:0 0 8px;">Refund Approved!</h2>
       <p id="refundNoticeText" style="color:var(--muted);font-size:0.92rem;margin:0 0 18px;"></p>
       <button class="btn full" onclick="dismissRefundNotice()">OK, Got It</button>
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast" role="status"></div>
 
 <script>
   let authMode = 'login';
@@ -664,26 +820,133 @@
   let currentUser = null;
   let pickerItems = [];
   let cartSkus = new Set();
+  let storeProductsMap = {};
+  let activeDetailSku = null;
+  const PRODUCT_DETAILS = {
+    'F-101': { desc: 'Naturally sweet, ripe Cavendish bananas hand-picked for daily snacking, smoothies, and breakfast bowls.', pack: '1 Dozen (12 pcs)', origin: 'Sindh Farms, Pakistan', storage: 'Room temp; refrigerate once ripe', shelf: '3–5 days fresh' },
+    'F-102': { desc: 'Farm-fresh full-cream pasteurized cow milk with rich natural taste, ideal for tea, coffee, cereal, and desserts.', pack: '1 Litre Carton', origin: 'Local Dairy Cooperative', storage: 'Keep refrigerated at 2–4°C', shelf: '3 days chilled' },
+    'F-103': { desc: 'Soft, freshly baked large white sandwich bread loaf with a tender crumb, perfect for toast and school lunches.', pack: 'Large Loaf (~750 g)', origin: 'QuickBasket Bakery', storage: 'Cool, dry place; seal bag', shelf: '4–5 days' },
+    'F-104': { desc: 'Firm, vine-ripened red tomatoes packed with natural juiciness for curries, salads, sauces, and daily cooking.', pack: '1 kg Pack', origin: 'Local Farms', storage: 'Cool dry basket or fridge', shelf: '4–6 days' },
+    'F-105': { desc: 'Thick, creamy plain natural yogurt made from pure milk with live cultures for raita, lassi, and cooking.', pack: '1 kg Tub', origin: 'Local Dairy', storage: 'Refrigerate at 2–4°C', shelf: '5–7 days' },
+    'F-106': { desc: 'Grade-A farm-fresh brown/white eggs rich in protein, carefully packed in a protective 12-egg tray.', pack: '1 Dozen (12 Eggs)', origin: 'Controlled Poultry Farm', storage: 'Refrigerate for best freshness', shelf: '14–21 days' },
+    'G-201': { desc: 'Aged extra-long grain Pakistani Basmati rice with fragrant aroma and non-sticky fluffy grains for biryani and pulao.', pack: '5 kg Bag', origin: 'Punjab, Pakistan', storage: 'Airtight container, dry place', shelf: '12 months' },
+    'G-202': { desc: 'Triple-refined, cholesterol-free pure vegetable cooking oil with light texture for everyday frying and sautéing.', pack: '5 Litres Bottle', origin: 'Refined Food Grade', storage: 'Cool place away from sunlight', shelf: '12 months' },
+    'G-203': { desc: 'Fine-grain pure white refined cane sugar that dissolves quickly in tea, coffee, baking, and desserts.', pack: '2 kg Pack', origin: 'Local Sugar Mills', storage: 'Dry airtight jar', shelf: '24 months' },
+    'G-204': { desc: 'Rich, full-bodied black tea blend crafted for strong, aromatic Pakistani doodh patti and breakfast chai.', pack: '950 g Pack', origin: 'Imported Tea Blend', storage: 'Airtight tin, dry place', shelf: '18 months' },
+    'G-205': { desc: 'Cleaned, split Bengal gram (Chana Daal) sorted for uniform cooking, high fiber, and plant protein.', pack: '1 kg Pack', origin: 'Punjab Farms', storage: 'Cool dry airtight container', shelf: '12 months' },
+    'G-206': { desc: 'Crispy golden tea-time biscuits baked with real butter and wheat flour in a convenient family sharing pack.', pack: 'Family Pack', origin: 'QuickBasket Pantry', storage: 'Reseal after opening', shelf: '6 months' },
+    'H-301': { desc: 'High-efficiency stain-fighting laundry washing powder safe for both machine and hand wash with fresh linen scent.', pack: '2 kg Pouch', origin: 'Home Care Line', storage: 'Keep dry and sealed', shelf: '24 months' },
+    'H-302': { desc: 'Concentrated lime-fresh dishwashing liquid that cuts tough grease effortlessly while staying gentle on hands.', pack: '1 Litre Bottle', origin: 'Home Care Line', storage: 'Room temperature', shelf: '24 months' },
+    'H-303': { desc: 'Ultra-soft 2-ply absorbent facial tissues in a value 5-box bundle for home, office, and car use.', pack: 'Pack of 5 Boxes', origin: 'Paper Hygiene', storage: 'Dry place', shelf: 'Non-perishable' },
+    'E-401': { desc: '1.8L brushed stainless steel cordless electric kettle with 1500W rapid boil, auto shut-off, and boil-dry protection.', pack: '1.8 L / 1500 W', origin: '220–240V AC', storage: '1-Year Brand Warranty', shelf: '7-day return eligible' },
+    'E-402': { desc: '2200W ceramic-soleplate steam iron with vertical steam burst, anti-drip control, and precision temperature dial.', pack: '2200 W Ceramic', origin: '220–240V AC', storage: '1-Year Brand Warranty', shelf: '7-day return eligible' },
+    'E-403': { desc: 'Heavy-duty 1.5L glass-jar countertop blender with stainless steel blades, 3 speeds + pulse for smoothies and spices.', pack: '1.5 L / 600 W', origin: '220–240V AC', storage: '1-Year Brand Warranty', shelf: '7-day return eligible' },
+    'E-404': { desc: 'Energy-saving 12W cool daylight LED bulbs (6500K) delivering 1200 lumens brightness with up to 85% power savings.', pack: 'Pack of 4 (12W)', origin: '220–240V / B22-E27', storage: '25,000 hrs rated life', shelf: '7-day return eligible' },
+    'E-405': { desc: 'Slim 20,000mAh dual-output fast-charging power bank with USB-C & USB-A ports and LED battery indicator.', pack: '20,000 mAh / 22.5W', origin: 'Li-Polymer Cell', storage: 'Overcharge protection', shelf: '7-day return eligible' },
+  };
   let chatThreadId = sessionStorage.getItem('qb_thread') || ('thr_' + Math.random().toString(36).slice(2, 10));
   sessionStorage.setItem('qb_thread', chatThreadId);
 
-  function getToken() { return localStorage.getItem('qb_token') || sessionStorage.getItem('qb_token') || ''; }
+  function getToken() { return sessionStorage.getItem('qb_token') || ''; }
   function setToken(t) {
-    if (t) { localStorage.setItem('qb_token', t); sessionStorage.setItem('qb_token', t); }
-    else { localStorage.removeItem('qb_token'); sessionStorage.removeItem('qb_token'); }
+    if (t) sessionStorage.setItem('qb_token', t);
+    else sessionStorage.removeItem('qb_token');
   }
-  function getRefreshToken() { return localStorage.getItem('qb_refresh_token') || ''; }
+  function getRefreshToken() { return sessionStorage.getItem('qb_refresh_token') || ''; }
   function setRefreshToken(rt) {
-    if (rt) localStorage.setItem('qb_refresh_token', rt);
-    else localStorage.removeItem('qb_refresh_token');
+    if (rt) sessionStorage.setItem('qb_refresh_token', rt);
+    else sessionStorage.removeItem('qb_refresh_token');
   }
 
+  let toastTimer = null;
   function showToast(msg) {
     const el = document.getElementById('toast');
     el.textContent = msg;
-    el.classList.remove('hidden');
-    setTimeout(() => el.classList.add('hidden'), 3000);
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
   }
+
+  /* ---------- Motion & brand helpers (visual only) ---------- */
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let logoCounter = 0;
+  let lastGridKey = null;
+
+  function qbLogo(size, animated) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" role="img" aria-label="QuickBasket logo" xmlns="http://www.w3.org/2000/svg">
+      <rect width="64" height="64" rx="14" fill="#16A34A"/>
+      <circle cx="32" cy="27" r="10" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+      <path d="M14 31h36l-4 17a4 4 0 0 1-3.9 3H21.9A4 4 0 0 1 18 48l-4-17z" fill="#ffffff"/>
+      <path d="M25 36.5v8.5M32 36.5v8.5M39 36.5v8.5" stroke="#16A34A" stroke-width="2.4" stroke-linecap="round"/>
+      <rect x="40" y="42" width="12" height="5" rx="2.5" fill="#EA580C"/>
+    </svg>`;
+  }
+
+  function renderLogos() {
+    document.querySelectorAll('.qb-logo').forEach(slot => {
+      const animated = slot.dataset.animated === '1';
+      slot.innerHTML = qbLogo(Number(slot.dataset.size || 40), animated);
+    });
+  }
+
+  function hideSplash() {
+    const el = document.getElementById('splash');
+    if (el) el.classList.add('gone');
+  }
+
+  function updateHeaderShadow() {
+    const h = document.getElementById('siteHeader');
+    if (h) h.classList.toggle('scrolled', window.scrollY > 8);
+  }
+
+  function flyToCart(fromEl) {
+    const pill = document.getElementById('navCartCount');
+    if (!fromEl || !pill) return;
+    const bump = () => { pill.classList.remove('bump'); void pill.offsetWidth; pill.classList.add('bump'); };
+    if (reduceMotion || !fromEl.animate) { bump(); return; }
+    const a = fromEl.getBoundingClientRect();
+    const b = pill.getBoundingClientRect();
+    const dot = document.createElement('div');
+    dot.className = 'fly-dot';
+    dot.style.left = (a.left + a.width / 2) + 'px';
+    dot.style.top = (a.top + a.height / 2) + 'px';
+    document.body.appendChild(dot);
+    const dx = (b.left + b.width / 2) - (a.left + a.width / 2);
+    const dy = (b.top + b.height / 2) - (a.top + a.height / 2);
+    const anim = dot.animate([
+      { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 50}px) scale(1.1)`, opacity: 1, offset: 0.5 },
+      { transform: `translate(${dx}px, ${dy}px) scale(0.5)`, opacity: 0.5 },
+    ], { duration: 550, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    anim.onfinish = () => { dot.remove(); bump(); };
+  }
+
+  function countUp(el, target, prefix = '') {
+    const end = Number(target) || 0;
+    const start = Number(el.dataset.val || 0);
+    if (el.dataset.val !== undefined && start === end) return;
+    el.dataset.val = String(end);
+    if (reduceMotion) { el.textContent = prefix + end.toLocaleString(); return; }
+    const t0 = performance.now();
+    const dur = 700;
+    const tick = (now) => {
+      const p = Math.min(1, (now - t0) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = prefix + Math.round(start + (end - start) * eased).toLocaleString();
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  function restartAnimation(el, cls) {
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+
+  renderLogos();
+  document.getElementById('authCard').addEventListener('animationend', (e) => { if (e.animationName === 'qb-shake') e.currentTarget.classList.remove('shake'); });
+  window.addEventListener('scroll', updateHeaderShadow, { passive: true });
 
   function esc(str) {
     return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
@@ -733,11 +996,16 @@
   }
 
   function switchAuthTab(mode) {
+    const changed = authMode !== mode;
     authMode = mode;
+    document.getElementById('authTabs').dataset.mode = mode;
     document.getElementById('tabLoginBtn').classList.toggle('active', mode === 'login');
     document.getElementById('tabSignupBtn').classList.toggle('active', mode === 'signup');
-    document.getElementById('fullNameWrap').classList.toggle('hidden', mode === 'login');
+    document.getElementById('fullNameWrap').classList.toggle('collapsed', mode === 'login');
     document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'Login to Store' : 'Create Account';
+    document.getElementById('authHeading').textContent = mode === 'login' ? 'Welcome back' : 'Create your account';
+    document.getElementById('authSubheading').textContent = mode === 'login' ? 'Login to continue shopping fresh.' : 'Join QuickBasket in a few seconds.';
+    if (changed) restartAnimation(document.getElementById('authHead'), 'swap');
     document.getElementById('authAlert').classList.add('hidden');
   }
 
@@ -746,6 +1014,27 @@
     el.textContent = msg;
     el.className = 'alert ' + type;
     el.classList.remove('hidden');
+    if (type === 'error') {
+      const card = document.getElementById('authCard');
+      card.style.transform = '';
+      restartAnimation(card, 'shake');
+    }
+  }
+
+  function playAuthExit() {
+    return new Promise(resolve => {
+      if (reduceMotion) { resolve(); return; }
+      document.getElementById('authCard').classList.add('leaving');
+      document.getElementById('authShowcase').classList.add('leaving');
+      setTimeout(resolve, 420);
+    });
+  }
+
+  function resetAuthView() {
+    const card = document.getElementById('authCard');
+    card.classList.remove('leaving', 'shake');
+    card.style.transform = '';
+    document.getElementById('authShowcase').classList.remove('leaving');
   }
 
   async function submitAuth(e) {
@@ -755,6 +1044,7 @@
     const full_name = document.getElementById('authName').value.trim();
     const btn = document.getElementById('authSubmitBtn');
     btn.disabled = true;
+    btn.classList.add('loading');
     try {
       const endpoint = authMode === 'login' ? '/auth/login' : '/auth/signup';
       const payload = authMode === 'login' ? { email, password } : { email, password, full_name };
@@ -767,17 +1057,20 @@
       setToken(data.access_token);
       if (data.refresh_token) setRefreshToken(data.refresh_token);
       currentUser = data.user;
+      await playAuthExit();
       enterStore();
     } catch (err) {
       showAuthAlert(err.message, 'error');
     } finally {
       btn.disabled = false;
+      btn.classList.remove('loading');
     }
   }
 
   async function initApp() {
     if (!getToken()) {
       document.getElementById('authView').classList.remove('hidden');
+      setTimeout(hideSplash, 650);
       return;
     }
     try {
@@ -788,6 +1081,7 @@
       setToken('');
       document.getElementById('authView').classList.remove('hidden');
     }
+    setTimeout(hideSplash, 350);
   }
 
   let liveSyncTimer = null;
@@ -878,6 +1172,8 @@
     setRefreshToken('');
     currentUser = null;
     window.history.replaceState(null, '', '/');
+    lastGridKey = null;
+    resetAuthView();
     document.getElementById('appView').classList.add('hidden');
     document.getElementById('authView').classList.remove('hidden');
   }
@@ -885,7 +1181,10 @@
   function showPanel(name, btn) {
     document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
     document.querySelectorAll('.nav-btn, .avatar-btn').forEach(b => b.classList.remove('active'));
-    document.getElementById('panel-' + name).classList.add('active');
+    const panelEl = document.getElementById('panel-' + name);
+    void panelEl.offsetWidth;
+    panelEl.classList.add('active');
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     if (btn) btn.classList.add('active');
     if (name === 'cart') loadCart();
     if (name === 'orders') loadMyOrders();
@@ -907,30 +1206,36 @@
     try {
       const data = await apiFetch(`/store/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(currentCategory)}`);
       const prods = data.products || [];
+      const gridKey = q + '|' + currentCategory;
+      const animateIn = gridKey !== lastGridKey;
+      lastGridKey = gridKey;
       if (!prods.length) {
         grid.innerHTML = '<div class="card">No products found.</div>';
         return;
       }
-      grid.innerHTML = prods.map(p => {
+      const catFallback = {
+        fresh: '/images/F-101.jpg',
+        grocery: '/images/G-201.jpg',
+        household: '/images/H-301.jpg',
+        electronics: '/images/E-401.jpg',
+      };
+      storeProductsMap = {};
+      prods.forEach(p => { storeProductsMap[p.sku] = p; });
+      grid.innerHTML = prods.map((p, idx) => {
         const stock = Number(p.stock ?? (p.in_stock ? 25 : 0));
         const out = stock <= 0;
         const cat = String(p.category || 'grocery').toLowerCase();
-        const vCls = ['fresh','grocery','electronics','household'].includes(cat) ? cat : 'grocery';
-        const iconSvg = cat === 'fresh'
-          ? '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2C7 2 4 6 4 11c0 5 4 11 8 11s8-6 8-11c0-5-3-9-8-9z"/><path d="M12 2c2 3 2 6 0 9"/></svg>'
-          : cat === 'electronics'
-          ? '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>'
-          : '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>';
+        const skuUrl = `/images/${encodeURIComponent(p.sku)}.jpg`;
+        const fallbackUrl = catFallback[cat] || catFallback.grocery;
         return `
-          <div class="prod-card">
-            <div class="prod-visual ${vCls}">
-              <div>
-                <div class="prod-cat-tag">${esc(cat)}</div>
-                ${p.is_fresh ? '<span class="badge fresh" style="margin-top:6px;display:inline-block;">15-Min Fresh</span>' : ''}
-              </div>
-              ${iconSvg}
+          <div class="prod-card${animateIn ? ' enter' : ''}" style="--i:${Math.min(idx, 16)}">
+            <div class="prod-visual" onclick="openProductDetail('${esc(p.sku)}')">
+              <img src="${skuUrl}" alt="${esc(p.name)}" loading="lazy" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${fallbackUrl}';}else{this.style.display='none';}" />
+              <span class="prod-cat-chip">${esc(cat)}</span>
+              ${p.is_fresh ? '<span class="prod-fresh-chip">15-Min Fresh</span>' : ''}
+              <span class="prod-quick">View details</span>
             </div>
-            <div style="font-weight:700;font-size:0.96rem;line-height:1.3;">${esc(p.name)}</div>
+            <div class="prod-title" onclick="openProductDetail('${esc(p.sku)}')">${esc(p.name)}</div>
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <div class="prod-price">Rs ${Number(p.price).toLocaleString()}</div>
               <span class="badge ${out ? 'out' : 'stock'}">${out ? 'Out of stock' : stock + ' left'}</span>
@@ -941,7 +1246,7 @@
                 <input type="number" id="qty-${esc(p.sku)}" value="1" min="1" max="${Math.max(1, stock)}" ${out ? 'disabled' : ''} />
                 <button type="button" ${out ? 'disabled' : ''} onclick="stepCardQty('${esc(p.sku)}', 1, ${stock})">+</button>
               </div>
-              <button class="btn sm" style="flex:1;" ${out ? 'disabled' : ''} onclick="addToCart('${esc(p.sku)}')">+ Add</button>
+              <button class="btn sm" style="flex:1;" ${out ? 'disabled' : ''} onclick="addToCart('${esc(p.sku)}', this)">+ Add</button>
             </div>
           </div>`;
       }).join('');
@@ -957,13 +1262,88 @@
     el.value = Math.max(1, Math.min(maxStock, cur + delta));
   }
 
-  async function addToCart(sku) {
+  function openProductDetail(sku) {
+    const p = storeProductsMap[sku];
+    if (!p) return;
+    activeDetailSku = sku;
+    const stock = Number(p.stock ?? (p.in_stock ? 25 : 0));
+    const out = stock <= 0;
+    const cat = String(p.category || 'grocery').toLowerCase();
+    const catFallback = { fresh: '/images/F-101.jpg', grocery: '/images/G-201.jpg', household: '/images/H-301.jpg', electronics: '/images/E-401.jpg' };
+    const info = PRODUCT_DETAILS[sku] || {
+      desc: `Quality ${p.name} sourced for QuickBasket Karachi. Packed fresh and delivered right to your doorstep.`,
+      pack: 'Standard Pack',
+      origin: 'QuickBasket Verified',
+      storage: p.is_fresh ? 'Keep refrigerated' : 'Cool dry place',
+      shelf: p.is_fresh ? '1-day fresh refund' : '7-day return eligible',
+    };
+    const img = document.getElementById('detailImg');
+    delete img.dataset.fb;
+    img.src = `/images/${encodeURIComponent(sku)}.jpg`;
+    img.alt = p.name;
+    img.onerror = function() { if (!this.dataset.fb) { this.dataset.fb = '1'; this.src = catFallback[cat] || catFallback.grocery; } };
+    document.getElementById('detailCat').textContent = cat;
+    document.getElementById('detailSku').textContent = 'SKU: ' + sku;
+    document.getElementById('detailFresh').classList.toggle('hidden', !p.is_fresh);
+    const sb = document.getElementById('detailStockBadge');
+    sb.className = 'badge ' + (out ? 'out' : 'stock');
+    sb.textContent = out ? 'Out of stock' : stock + ' in stock';
+    document.getElementById('detailName').textContent = p.name;
+    document.getElementById('detailPrice').textContent = 'Rs ' + Number(p.price).toLocaleString();
+    document.getElementById('detailDesc').textContent = info.desc;
+    document.getElementById('detailSpecs').innerHTML = `
+      <div class="detail-spec"><small>Pack / Spec</small><strong>${esc(info.pack)}</strong></div>
+      <div class="detail-spec"><small>Source</small><strong>${esc(info.origin)}</strong></div>
+      <div class="detail-spec"><small>Storage / Warranty</small><strong>${esc(info.storage)}</strong></div>
+      <div class="detail-spec"><small>Shelf / Return</small><strong>${esc(info.shelf)}</strong></div>`;
+    document.getElementById('detailPolicy').textContent = p.is_fresh
+      ? 'Fresh item policy: 15-minute express delivery. Eligible for refund within 1 day of delivery if damaged, expired, or wrong item.'
+      : 'Standard policy: Delivered across Karachi (Rs 100 flat delivery). Eligible for refund within 7 days of delivery.';
+    const qEl = document.getElementById('detailQty');
+    qEl.value = '1';
+    qEl.max = String(Math.max(1, stock));
+    qEl.disabled = out;
+    document.getElementById('detailMinus').disabled = out;
+    document.getElementById('detailPlus').disabled = out;
+    document.getElementById('detailAddBtn').disabled = out;
+    document.getElementById('detailAddBtn').textContent = out ? 'Out of Stock' : 'Add to Cart';
+    document.getElementById('productDetailModal').classList.remove('hidden');
+  }
+
+  function closeProductDetail() {
+    document.getElementById('productDetailModal').classList.add('hidden');
+    activeDetailSku = null;
+  }
+
+  function stepDetailQty(delta) {
+    const p = activeDetailSku && storeProductsMap[activeDetailSku];
+    if (!p) return;
+    const stock = Number(p.stock ?? (p.in_stock ? 25 : 0));
+    const el = document.getElementById('detailQty');
+    const cur = parseInt(el.value || '1', 10) || 1;
+    el.value = Math.max(1, Math.min(Math.max(1, stock), cur + delta));
+  }
+
+  async function addFromDetail(btn) {
+    if (!activeDetailSku) return;
+    const sku = activeDetailSku;
+    const qty = Math.max(1, parseInt(document.getElementById('detailQty').value || '1', 10) || 1);
+    const cardQty = document.getElementById('qty-' + sku);
+    if (cardQty) cardQty.value = String(qty);
+    await addToCart(sku, btn);
+    closeProductDetail();
+  }
+
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeProductDetail(); });
+
+  async function addToCart(sku, fromEl) {
     const qtyEl = document.getElementById('qty-' + sku);
     const qty = Math.max(1, parseInt(qtyEl ? qtyEl.value : '1', 10) || 1);
     const prevCount = parseInt(document.getElementById('navCartCount').textContent || '0', 10) || 0;
     if (!cartSkus.has(sku)) {
       document.getElementById('navCartCount').textContent = prevCount + 1;
     }
+    flyToCart(fromEl);
     try {
       const cart = await apiFetch('/cart/add', { method: 'POST', body: JSON.stringify({ sku, qty }) });
       renderCart(cart);
@@ -999,32 +1379,52 @@
     }
     list.innerHTML = items.map(it => `
       <div class="cart-item">
-        <div>
-          <div style="font-weight:700;">${esc(it.name)}</div>
-          <div style="font-size:0.8rem;color:var(--muted);">Rs ${it.unit_price} each &middot; Stock: ${it.stock}</div>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <img src="/images/${encodeURIComponent(it.sku)}.jpg" alt="${esc(it.name)}" style="width:44px;height:44px;border-radius:8px;object-fit:cover;border:1px solid var(--border);background:var(--surface-alt);" onerror="this.style.display='none'" />
+          <div>
+            <div style="font-weight:700;">${esc(it.name)}</div>
+            <div style="font-size:0.8rem;color:var(--muted);">Rs ${it.unit_price} each &middot; Stock: ${it.stock}</div>
+          </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
-          <button class="btn secondary sm" onclick="updateCartQty('${esc(it.sku)}', ${it.qty - 1})">-</button>
-          <strong>${it.qty}</strong>
-          <button class="btn secondary sm" ${it.qty >= it.stock ? 'disabled' : ''} onclick="updateCartQty('${esc(it.sku)}', ${it.qty + 1})">+</button>
+          <button type="button" class="btn secondary sm" onclick="updateCartQty('${esc(it.sku)}', ${it.qty - 1}, this)">-</button>
+          <strong style="min-width:20px;text-align:center;">${it.qty}</strong>
+          <button type="button" class="btn secondary sm" ${it.qty >= it.stock ? 'disabled' : ''} onclick="updateCartQty('${esc(it.sku)}', ${it.qty + 1}, this)">+</button>
           <span style="min-width:74px;text-align:right;font-weight:700;">Rs ${Number(it.line_total).toLocaleString()}</span>
-          <button class="btn danger sm" onclick="removeCartItem('${esc(it.sku)}')">&times;</button>
+          <button type="button" class="btn danger sm" aria-label="Remove item" onclick="removeCartItem('${esc(it.sku)}', this)">&times;</button>
         </div>
       </div>`).join('');
   }
 
-  async function updateCartQty(sku, qty) {
-    try {
-      const cart = await apiFetch('/cart/item', { method: 'PATCH', body: JSON.stringify({ sku, qty }) });
-      renderCart(cart);
-    } catch (err) { showToast(err.message); }
+  function _setRowBusy(btn, busy) {
+    const row = btn && btn.closest('.cart-item');
+    if (row) row.querySelectorAll('button').forEach(b => { b.disabled = busy; });
   }
 
-  async function removeCartItem(sku) {
+  async function updateCartQty(sku, qty, btn) {
+    _setRowBusy(btn, true);
+    try {
+      const cart = qty <= 0
+        ? await apiFetch('/cart/item/' + encodeURIComponent(sku), { method: 'DELETE' })
+        : await apiFetch('/cart/item', { method: 'PATCH', body: JSON.stringify({ sku, qty }) });
+      renderCart(cart);
+      showToast(qty <= 0 ? 'Item removed from cart' : 'Quantity updated');
+    } catch (err) {
+      _setRowBusy(btn, false);
+      showToast(err.message);
+    }
+  }
+
+  async function removeCartItem(sku, btn) {
+    _setRowBusy(btn, true);
     try {
       const cart = await apiFetch('/cart/item/' + encodeURIComponent(sku), { method: 'DELETE' });
       renderCart(cart);
-    } catch (err) { showToast(err.message); }
+      showToast('Item removed from cart');
+    } catch (err) {
+      _setRowBusy(btn, false);
+      showToast(err.message);
+    }
   }
 
   async function submitCheckout(e) {
@@ -1195,9 +1595,12 @@
     if (!pickerItems.length) return;
     document.getElementById('pickerList').innerHTML = pickerItems.map((it, idx) => `
       <div class="picker-row">
-        <div>
-          <div style="font-weight:700;">${esc(it.name)}</div>
-          <div style="font-size:0.8rem;color:var(--muted);">Rs ${Number(it.price).toLocaleString()} &middot; ${it.stock} in stock</div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <img src="/images/${encodeURIComponent(it.sku)}.jpg" alt="${esc(it.name)}" style="width:40px;height:40px;border-radius:8px;object-fit:cover;border:1px solid var(--border);background:var(--surface-alt);" onerror="this.style.display='none'" />
+          <div>
+            <div style="font-weight:700;">${esc(it.name)}</div>
+            <div style="font-size:0.8rem;color:var(--muted);">Rs ${Number(it.price).toLocaleString()} &middot; ${it.stock} in stock</div>
+          </div>
         </div>
         <input type="number" class="qty-input" id="pick-qty-${idx}" value="${it.suggested_qty ?? 1}" min="0" max="${it.stock}" />
       </div>`).join('');
@@ -1551,10 +1954,10 @@
   async function loadAdminStats() {
     try {
       const s = await apiFetch('/admin/stats');
-      document.getElementById('kpiRevenue').textContent = 'Rs ' + Number(s.total_revenue || 0).toLocaleString();
-      document.getElementById('kpiOrders').textContent = s.total_orders || 0;
-      document.getElementById('kpiStaff').textContent = s.staff_count || 0;
-      document.getElementById('kpiOut').textContent = s.out_of_stock || 0;
+      countUp(document.getElementById('kpiRevenue'), s.total_revenue || 0, 'Rs ');
+      countUp(document.getElementById('kpiOrders'), s.total_orders || 0);
+      countUp(document.getElementById('kpiStaff'), s.staff_count || 0);
+      countUp(document.getElementById('kpiOut'), s.out_of_stock || 0);
       const mon = document.getElementById('adminOrdersMonitor');
       const orders = s.orders || [];
       mon.innerHTML = orders.length

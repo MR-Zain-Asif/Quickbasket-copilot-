@@ -508,6 +508,16 @@ def create_app(
             media_type="application/javascript",
         )
 
+    @api.get("/images/{filename}")
+    def image_asset(filename: str) -> Response:
+        if not filename.endswith((".jpg", ".jpeg", ".png", ".webp")) or "/" in filename or "\\" in filename or ".." in filename:
+            raise HTTPException(status_code=404, detail="Image not found.")
+        asset_path = FRONTEND_DIR / "images" / filename
+        if not asset_path.exists():
+            raise HTTPException(status_code=404, detail="Image not found.")
+        media = "image/png" if filename.endswith(".png") else ("image/webp" if filename.endswith(".webp") else "image/jpeg")
+        return Response(content=asset_path.read_bytes(), media_type=media)
+
     @api.get("/health")
     def health() -> dict[str, bool]:
         return {"ok": True}
@@ -582,14 +592,36 @@ def create_app(
                         "order_placed": False,
                     }
 
-        if re.match(r"^(?:i\s+want\s+to\s+(?:order|buy)|want\s+to\s+(?:order|buy)|need\s+(?:to\s+)?(?:order|buy)|make\s+my\s+order|place\s+my\s+order|order|buy)(?:\s+(.*))?$", low) and not re.search(r"\b\d+\b", low):
-            cleaned = re.sub(r"^(?:i\s+want\s+to\s+(?:order|buy)|want\s+to\s+(?:order|buy)|need\s+(?:to\s+)?(?:order|buy)|make\s+my\s+order|place\s+my\s+order|order|buy)\s*", "", low).strip()
+        is_non_shop = bool(re.search(r"\b(?:refund|return|cancel|track|status|where\s+is|remove|delete|help|policy|hours|delivery|hello|hi|salam)\b", low))
+        picker_match = re.match(
+            r"^(?:i\s+want\s+to\s+(?:order|buy)|want\s+to\s+(?:order|buy)|need\s+(?:to\s+)?(?:order|buy)|make\s+my\s+order|place\s+my\s+order|order|buy|add|get\s+me|give\s+me|i\s+need)(?:\s+(.*))?$",
+            low,
+        )
+        urdu_aliases = {
+            "chaye": "tea", "chai": "tea", "doodh": "milk", "chawal": "basmati rice",
+            "cheeni": "sugar", "anda": "eggs", "anday": "eggs", "kela": "bananas",
+            "kelay": "bananas", "tamatar": "tomatoes", "dahi": "yogurt", "tel": "oil",
+            "biskut": "biscuits", "sabun": "washing powder", "surf": "washing powder",
+            "istri": "steam iron", "ketli": "electric kettle", "juicer": "blender",
+            "bulb": "led bulbs",
+        }
+        if not is_non_shop and not re.search(r"\b\d+\b", low) and (picker_match or any(w in low for w in urdu_aliases) or len(low.split()) <= 8):
+            raw_clean = picker_match.group(1) if picker_match and picker_match.group(1) is not None else low
+            if picker_match and picker_match.group(1) is None:
+                raw_clean = ""
+            cleaned = re.sub(
+                r"\b(?:mujhe|mujh|chahiye|chaiye|mangwa|mangwana|dena|karo|karna\s+hai|to\s+my\s+cart|to\s+cart|in\s+cart|into\s+cart|please|pls|my|the|some|want|need|order|buy|add|get\s+me|give\s+me)\b",
+                " ",
+                raw_clean,
+            ).strip()
+            for alias, target in urdu_aliases.items():
+                cleaned = re.sub(rf"\b{alias}\b", target, cleaned)
             parts = [p.strip() for p in re.split(r",|\band\b|\baur\b", cleaned) if p.strip()]
             picker: list[dict[str, Any]] = []
             seen: set[str] = set()
             not_found: list[str] = []
             all_prods = active_db.list_products()
-            if not parts:
+            if picker_match and not parts:
                 for m in all_prods:
                     if int(m.get("stock", 0)) > 0 and len(picker) < 8:
                         picker.append({
@@ -668,7 +700,7 @@ def create_app(
                                 i += 1
                         if not matched_any and part not in not_found:
                             not_found.append(part)
-            if picker or not_found:
+            if picker or (not_found and picker_match):
                 msg_parts = []
                 if picker:
                     msg_parts.append("Please select your quantities in the pop-up and click **OK — Add to Cart**.")
