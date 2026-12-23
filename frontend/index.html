@@ -266,6 +266,24 @@
     .kpi:hover { transform: translateY(-2px); border-color: var(--border-strong); }
 
     /* ---------- Chat ---------- */
+    .copilot-layout { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: stretch; }
+    .chat-history-pane { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; height: calc(100vh - 175px); min-height: 480px; overflow: hidden; }
+    .chat-history-head { padding: 14px 14px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .chat-history-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .chat-thread-item { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 11px; border-radius: 11px; border: 1px solid transparent; background: transparent; cursor: pointer; text-align: left; width: 100%; transition: background 0.15s, border-color 0.15s; animation: qb-slide-in 0.25s var(--ease) both; }
+    .chat-thread-item:hover { background: var(--bg); border-color: var(--border); }
+    .chat-thread-item.active { background: var(--brand-soft); border-color: var(--brand-border); }
+    .chat-thread-title { font-size: 0.84rem; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-thread-meta { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+    .chat-thread-del { border: none; background: transparent; color: var(--muted); cursor: pointer; padding: 2px 6px; border-radius: 6px; font-size: 0.95rem; line-height: 1; flex-shrink: 0; }
+    .chat-thread-del:hover { background: var(--danger-soft); color: var(--danger); }
+    .history-toggle { display: none; }
+    @media (max-width: 780px) {
+      .copilot-layout { grid-template-columns: 1fr; }
+      .chat-history-pane { height: auto; min-height: 0; max-height: 240px; }
+      .chat-history-pane.mob-collapsed { display: none; }
+      .history-toggle { display: inline-flex; }
+    }
     .chat-box { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; height: calc(100vh - 175px); min-height: 480px; overflow: hidden; }
     .chat-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: var(--surface); gap: 10px; flex-wrap: wrap; }
     .chat-msgs { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth; }
@@ -548,17 +566,29 @@
 
       <!-- AI COPILOT CHAT PANEL -->
       <section id="panel-copilot" class="panel">
-        <div class="chat-box">
-          <div class="chat-head">
-            <div>
-              <strong>QuickBasket AI Copilot</strong>
-              <span class="badge fresh" style="margin-left:8px;"><span class="online-dot"></span>Online</span>
+        <div class="copilot-layout">
+          <aside class="chat-history-pane mob-collapsed" id="chatHistoryPane" aria-label="Old chats">
+            <div class="chat-history-head">
+              <strong style="font-size:0.9rem;">Old Chats</strong>
+              <button type="button" class="btn sm" onclick="startNewChat()">+ New Chat</button>
             </div>
-            <div style="display:flex;align-items:center;gap:10px;">
-              <span style="font-size:0.8rem;color:var(--muted);">Orders, Cart, Tracking &amp; Refunds</span>
-              <button class="btn secondary sm" onclick="clearChatHistory('customer')">Clear Chat</button>
+            <div id="chatHistoryList" class="chat-history-list">
+              <div style="font-size:0.8rem;color:var(--muted);padding:10px;">No previous chats yet.</div>
             </div>
-          </div>
+          </aside>
+
+          <div class="chat-box">
+            <div class="chat-head">
+              <div>
+                <strong>QuickBasket AI Copilot</strong>
+                <span class="badge fresh" style="margin-left:8px;"><span class="online-dot"></span>Online</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn secondary sm history-toggle" onclick="toggleHistoryPane()">Old Chats</button>
+                <span style="font-size:0.8rem;color:var(--muted);">Orders, Cart, Tracking &amp; Refunds</span>
+                <button type="button" class="btn secondary sm" onclick="clearChatHistory('customer')">Clear Chat</button>
+              </div>
+            </div>
           <div id="chatMsgs" class="chat-msgs" aria-live="polite">
             <div class="msg bot">Assalam-o-Alaikum! Main QuickBasket AI Copilot hoon. Aap mujhe bol kar products cart mein add karwa sakte hain, order place kar sakte hain, order track kar sakte hain, ya refund request kar sakte hain.</div>
           </div>
@@ -572,6 +602,7 @@
             <input type="text" id="chatInput" placeholder="Type in English, Roman Urdu, or Urdu..." required />
             <button type="submit" class="btn" id="chatSendBtn">Send</button>
           </form>
+          </div>
         </div>
       </section>
 
@@ -1555,45 +1586,157 @@
     return (scope === 'staff' ? 'qb_staff_chat_' : 'qb_chat_') + uid;
   }
 
+  const DEFAULT_CUST_GREETING = 'Assalam-o-Alaikum! Main QuickBasket AI Copilot hoon. Aap mujhe bol kar products cart mein add karwa sakte hain, order place kar sakte hain, order track kar sakte hain, ya refund request kar sakte hain.';
+
+  function _threadsKey() {
+    const uid = currentUser?.id || 'guest';
+    return 'qb_chat_threads_' + uid;
+  }
+
+  function _getThreads() {
+    try { return JSON.parse(localStorage.getItem(_threadsKey()) || '[]'); }
+    catch { return []; }
+  }
+
+  function _saveThreads(threads) {
+    try { localStorage.setItem(_threadsKey(), JSON.stringify(threads.slice(0, 30))); } catch {}
+  }
+
+  function _renderMessagesToBox(box, list, greetingHtml) {
+    if (!box) return;
+    if (!list || !list.length) {
+      box.innerHTML = greetingHtml;
+      return;
+    }
+    box.innerHTML = '';
+    list.forEach(m => {
+      const div = document.createElement('div');
+      div.className = 'msg ' + m.role;
+      if (m.role === 'bot' && window.marked && window.DOMPurify) {
+        div.innerHTML = DOMPurify.sanitize(marked.parse(m.text));
+      } else {
+        div.textContent = m.text;
+      }
+      box.appendChild(div);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderChatHistoryList() {
+    const listEl = document.getElementById('chatHistoryList');
+    if (!listEl) return;
+    const threads = _getThreads();
+    if (!threads.length) {
+      listEl.innerHTML = '<div style="font-size:0.8rem;color:var(--muted);padding:10px;">No previous chats yet. Start chatting to save history!</div>';
+      return;
+    }
+    listEl.innerHTML = threads.map(t => {
+      const active = t.id === chatThreadId ? ' active' : '';
+      const count = (t.messages || []).length;
+      const when = t.updatedAt ? new Date(t.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      return `
+        <div class="chat-thread-item${active}" onclick="loadChatThread('${esc(t.id)}')">
+          <div style="min-width:0;flex:1;">
+            <div class="chat-thread-title">${esc(t.title || 'New Chat')}</div>
+            <div class="chat-thread-meta">${count} msgs${when ? ' &middot; ' + esc(when) : ''}</div>
+          </div>
+          <button type="button" class="chat-thread-del" title="Delete chat" aria-label="Delete chat" onclick="deleteChatThread('${esc(t.id)}', event)">&times;</button>
+        </div>`;
+    }).join('');
+  }
+
+  function toggleHistoryPane() {
+    const p = document.getElementById('chatHistoryPane');
+    if (p) p.classList.toggle('mob-collapsed');
+  }
+
+  function startNewChat() {
+    chatThreadId = 'thr_' + Math.random().toString(36).slice(2, 10);
+    sessionStorage.setItem('qb_thread', chatThreadId);
+    _renderMessagesToBox(document.getElementById('chatMsgs'), [], `<div class="msg bot">${esc(DEFAULT_CUST_GREETING)}</div>`);
+    renderChatHistoryList();
+  }
+
+  function loadChatThread(id) {
+    const threads = _getThreads();
+    const found = threads.find(t => t.id === id);
+    if (!found) return;
+    chatThreadId = found.id;
+    sessionStorage.setItem('qb_thread', chatThreadId);
+    _renderMessagesToBox(document.getElementById('chatMsgs'), found.messages, `<div class="msg bot">${esc(DEFAULT_CUST_GREETING)}</div>`);
+    renderChatHistoryList();
+  }
+
+  function deleteChatThread(id, ev) {
+    if (ev) ev.stopPropagation();
+    const threads = _getThreads().filter(t => t.id !== id);
+    _saveThreads(threads);
+    if (chatThreadId === id) {
+      if (threads.length) loadChatThread(threads[0].id);
+      else startNewChat();
+    } else {
+      renderChatHistoryList();
+    }
+  }
+
   function saveChatMsg(scope, role, text) {
     try {
-      const key = _chatStorageKey(scope);
-      const list = JSON.parse(localStorage.getItem(key) || '[]');
-      list.push({ role, text });
-      if (list.length > 60) list.splice(0, list.length - 60);
-      localStorage.setItem(key, JSON.stringify(list));
+      if (scope === 'staff') {
+        const key = _chatStorageKey(scope);
+        const list = JSON.parse(localStorage.getItem(key) || '[]');
+        list.push({ role, text });
+        if (list.length > 60) list.splice(0, list.length - 60);
+        localStorage.setItem(key, JSON.stringify(list));
+        return;
+      }
+      const threads = _getThreads();
+      let idx = threads.findIndex(t => t.id === chatThreadId);
+      if (idx === -1) {
+        threads.unshift({ id: chatThreadId, title: role === 'user' ? text.slice(0, 38) : 'New Chat', updatedAt: new Date().toISOString(), messages: [] });
+        idx = 0;
+      }
+      const thr = threads[idx];
+      if (role === 'user' && (!thr.title || thr.title === 'New Chat')) {
+        thr.title = text.slice(0, 38);
+      }
+      thr.messages.push({ role, text });
+      if (thr.messages.length > 60) thr.messages.splice(0, thr.messages.length - 60);
+      thr.updatedAt = new Date().toISOString();
+      threads.splice(idx, 1);
+      threads.unshift(thr);
+      _saveThreads(threads);
+      renderChatHistoryList();
     } catch {}
   }
 
   function restoreChatHistory(scope) {
-    const box = document.getElementById(scope === 'staff' ? 'staffChatMsgs' : 'chatMsgs');
-    if (!box) return;
-    try {
-      const list = JSON.parse(localStorage.getItem(_chatStorageKey(scope)) || '[]');
-      if (!list.length) return;
-      box.innerHTML = '';
-      list.forEach(m => {
-        const div = document.createElement('div');
-        div.className = 'msg ' + m.role;
-        if (m.role === 'bot' && window.marked && window.DOMPurify) {
-          div.innerHTML = DOMPurify.sanitize(marked.parse(m.text));
-        } else {
-          div.textContent = m.text;
-        }
-        box.appendChild(div);
-      });
-      box.scrollTop = box.scrollHeight;
-    } catch {}
+    if (scope === 'staff') {
+      const box = document.getElementById('staffChatMsgs');
+      if (!box) return;
+      try {
+        const list = JSON.parse(localStorage.getItem(_chatStorageKey(scope)) || '[]');
+        if (list.length) _renderMessagesToBox(box, list, '');
+      } catch {}
+      return;
+    }
+    const threads = _getThreads();
+    const cur = threads.find(t => t.id === chatThreadId) || threads[0];
+    if (cur) {
+      chatThreadId = cur.id;
+      sessionStorage.setItem('qb_thread', chatThreadId);
+      _renderMessagesToBox(document.getElementById('chatMsgs'), cur.messages, `<div class="msg bot">${esc(DEFAULT_CUST_GREETING)}</div>`);
+    }
+    renderChatHistoryList();
   }
 
   function clearChatHistory(scope) {
-    localStorage.removeItem(_chatStorageKey(scope));
-    const box = document.getElementById(scope === 'staff' ? 'staffChatMsgs' : 'chatMsgs');
-    if (box) {
-      box.innerHTML = scope === 'staff'
-        ? '<div class="msg bot">Staff Copilot ready! Ask about out-of-stock items, active orders, or type e.g. "Mark QB-1234 as packed".</div>'
-        : '<div class="msg bot">Assalam-o-Alaikum! Main QuickBasket AI Copilot hoon. Aap mujhe bol kar products cart mein add karwa sakte hain, order place kar sakte hain, order track kar sakte hain, ya refund request kar sakte hain.</div>';
+    if (scope === 'staff') {
+      localStorage.removeItem(_chatStorageKey(scope));
+      const box = document.getElementById('staffChatMsgs');
+      if (box) box.innerHTML = '<div class="msg bot">Staff Copilot ready! Ask about out-of-stock items, active orders, or type e.g. "Mark QB-1234 as packed".</div>';
+      return;
     }
+    startNewChat();
   }
 
   function appendMsg(role, text, persist = true) {

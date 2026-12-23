@@ -99,3 +99,12 @@ def test_UIA10_product_detail_modal_and_descriptions(tmp_path: Path) -> None:
     assert "function openProductDetail(" in html
     assert "PRODUCT_DETAILS" in html
     assert "F-101" in html and "E-405" in html
+
+
+def test_UIA11_copilot_old_chats_window(tmp_path: Path) -> None:
+    html = _html(tmp_path)
+    assert 'id="chatHistoryPane"' in html
+    assert 'id="chatHistoryList"' in html
+    assert "function startNewChat(" in html
+    assert "function loadChatThread(" in html
+    assert "function deleteChatThread(" in html
