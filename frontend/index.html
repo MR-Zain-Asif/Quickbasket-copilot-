@@ -8,17 +8,17 @@
   <script src="/vendor/purify.min.js"></script>
   <style>
     :root {
-      --bg: #f8fafc;
+      --bg: #f7f8fc;
       --surface: #ffffff;
       --surface-alt: #f0fdf4;
       --border: #e2e8f0;
-      --text: #0f172a;
+      --text: #252842;
       --muted: #64748b;
-      --brand: #16A34A;
-      --brand-dark: #15803D;
-      --brand-soft: #F0FDF4;
-      --accent: #FF5A1F;
-      --accent-soft: #FFF1EB;
+      --brand: #5548d3;
+      --brand-dark: #392d9e;
+      --brand-soft: #f0efff;
+      --accent: #cf9d31;
+      --accent-soft: #fff8e7;
       --danger: #ef4444;
       --danger-soft: #fef2f2;
       --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.04);
@@ -32,7 +32,7 @@
     .auth-wrap {
       position: relative; overflow: hidden;
       min-height: 100vh; display: grid; place-items: center; padding: 24px;
-      background: linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 65%, #FFF1EB 100%);
+      background: linear-gradient(135deg, #FFFFFF 0%, #f0efff 65%, #fff8e7 100%);
     }
     .auth-orb {
       position: absolute; border-radius: 50%; filter: blur(60px); opacity: 0.45; pointer-events: none;
@@ -40,7 +40,7 @@
     }
     .auth-orb.one { width: 320px; height: 320px; background: #86efac; top: -70px; left: -60px; }
     .auth-orb.two { width: 280px; height: 280px; background: #fdba74; bottom: -60px; right: -50px; animation-delay: 2s; }
-    .auth-orb.three { width: 220px; height: 220px; background: #bbf7d0; top: 45%; right: 12%; animation-delay: 4s; }
+    .auth-orb.three { width: 220px; height: 220px; background: #dedbf9; top: 45%; right: 12%; animation-delay: 4s; }
     @keyframes qb-float {
       0% { transform: translate(0, 0) scale(1); }
       100% { transform: translate(28px, -24px) scale(1.12); }
@@ -101,14 +101,14 @@
       display: inline-flex; align-items: center; gap: 7px;
     }
     .nav-btn:hover { background: var(--surface-alt); color: var(--text); }
-    .nav-btn.active { background: var(--brand-soft); color: var(--brand); border-color: #bbf7d0; }
+    .nav-btn.active { background: var(--brand-soft); color: var(--brand); border-color: #dedbf9; }
     .nav-btn.copilot-btn { background: var(--accent); color: #fff; }
     .nav-btn.copilot-btn:hover { background: #e64a12; color: #fff; }
     .nav-btn.copilot-btn.active { background: var(--text); color: #fff; border-color: var(--text); }
     .pill { background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 0.72rem; font-weight: 700; }
     .speed-badge {
       display: inline-flex; align-items: center; gap: 5px; background: var(--accent-soft);
-      color: var(--accent); border: 1px solid #fed7aa; padding: 4px 10px;
+      color: var(--accent); border: 1px solid #f1dfaa; padding: 4px 10px;
       border-radius: 999px; font-size: 0.76rem; font-weight: 700; margin-bottom: 10px;
     }
 
@@ -153,7 +153,7 @@
       background: #0F172A; color: #F8FAFC; font-size: 0.78rem; font-weight: 600;
       text-align: center; padding: 7px 16px; letter-spacing: 0.01em;
     }
-    .promo-strip span { color: #FF5A1F; font-weight: 800; }
+    .promo-strip span { color: #cf9d31; font-weight: 800; }
     .prod-card {
       background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px;
       box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); display: flex; flex-direction: column; gap: 10px;
@@ -163,7 +163,7 @@
       height: 88px; border-radius: 12px; display: flex; align-items: center; justify-content: space-between;
       padding: 12px 14px; position: relative;
     }
-    .prod-visual.fresh { background: #F0FDF4; color: #16A34A; }
+    .prod-visual.fresh { background: #f0efff; color: #5548d3; }
     .prod-visual.grocery { background: #FFF7ED; color: #EA580C; }
     .prod-visual.electronics { background: #EFF6FF; color: #2563EB; }
     .prod-visual.household { background: #F8FAFC; color: #475569; }
@@ -218,7 +218,7 @@
     .chat-form { display: flex; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); }
 
     .toast {
-      position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff;
+      position: fixed; bottom: 20px; right: 20px; background: #252842; color: #fff;
       padding: 12px 18px; border-radius: 12px; font-size: 0.88rem; font-weight: 600;
       box-shadow: 0 10px 25px rgba(0,0,0,0.22); z-index: 999;
     }
@@ -244,57 +244,78 @@
     .picker-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
     .picker-row:last-child { border-bottom: none; }
 
-    /* QuickBasket visual system */
+    /* QuickBasket white visual system */
     :root {
-      --bg: #f5f4ef;
-      --surface: #fffefa;
-      --surface-alt: #f0f4ea;
-      --border: #dce2d6;
-      --text: #1b3026;
-      --muted: #586d60;
-      --brand: #186c47;
-      --brand-dark: #115239;
-      --brand-soft: #e9f3e9;
-      --accent: #d96d38;
-      --accent-soft: #fff0e6;
-      --danger: #b8423b;
-      --danger-soft: #fff0ec;
-      --shadow: 0 1px 2px rgba(24, 50, 34, .04), 0 14px 34px rgba(24, 50, 34, .06);
+      --bg: #f7f8fc;
+      --surface: #ffffff;
+      --surface-alt: #f6f7fc;
+      --border: #e5e8f1;
+      --text: #252842;
+      --muted: #697087;
+      --brand: #5548d3;
+      --brand-dark: #392d9e;
+      --brand-soft: #f0efff;
+      --accent: #cf9d31;
+      --accent-soft: #fff8e7;
+      --danger: #bb4b5e;
+      --danger-soft: #fff0f2;
+      --shadow: 0 3px 14px rgba(36, 39, 86, .035), 0 18px 36px rgba(36, 39, 86, .04);
       font-family: "Avenir Next", "Segoe UI", Arial, sans-serif;
     }
-    body { background: var(--bg); }
-    h1, h2, h3 { color: var(--text); letter-spacing: -.025em; }
-    .brand-mark { display:block; flex-shrink:0; border-radius:13px; }
-    .auth-wrap { background: #e9eee5; }
+    body { background:var(--bg); }
+    h1, h2, h3 { color:var(--text); letter-spacing:-.03em; }
+    .wordmark { color:var(--text); font-weight:800; letter-spacing:-.05em; }
+    .brand-mark { display:block; flex-shrink:0; border-radius:16px; box-shadow:0 8px 16px rgba(65,55,165,.15); }
+    .auth-wrap { background:#fafbff; }
     .auth-wrap::before {
-      content:""; position:absolute; inset:0; pointer-events:none;
-      background: repeating-linear-gradient(120deg, transparent 0 64px, rgba(21,85,56,.035) 65px 66px);
+      content:""; position:absolute; width:620px; height:620px; border-radius:50%;
+      top:-280px; right:-130px; background:radial-gradient(circle,#eeedff 0%,#fafbff 70%); pointer-events:none;
     }
-    .auth-card { max-width:440px; padding:38px; border-radius:20px; background:var(--surface); box-shadow:0 24px 64px rgba(19,56,37,.12); }
+    .auth-wrap::after {
+      content:""; position:absolute; width:460px; height:460px; border-radius:50%;
+      bottom:-250px; left:-150px; background:radial-gradient(circle,#fff7e6 0%,transparent 72%); pointer-events:none;
+    }
+    .auth-card { max-width:440px; padding:40px; border-radius:22px; background:var(--surface); box-shadow:0 24px 70px rgba(38,44,87,.10); animation:card-enter .55s cubic-bezier(.2,.8,.2,1) both; }
     .auth-brand { margin-bottom:30px; }
+    .auth-tabs { background:var(--surface-alt); }
     .auth-tab.active { color:var(--brand-dark); }
-    .btn { border-radius:9px; transition:background .16s, transform .16s, box-shadow .16s; }
-    .btn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 5px 15px rgba(17,82,57,.13); }
-    .promo-strip { background:#173e2c; color:#f5f5e9; letter-spacing:.035em; }
-    .promo-strip span { color:#e8a579; padding:0 8px; }
-    .site-header { background:rgba(255,254,250,.97); backdrop-filter:blur(12px); border-bottom-color:var(--border); }
+    .btn { border-radius:10px; transition:background .2s, transform .2s, box-shadow .2s; }
+    .btn:hover:not(:disabled) { transform:translateY(-2px); box-shadow:0 8px 18px rgba(65,55,165,.15); }
+    .btn:active:not(:disabled) { transform:translateY(0); box-shadow:none; }
+    .promo-strip { background:#2d2861; color:#fff; letter-spacing:.03em; }
+    .promo-strip span { color:#f1cf78; padding:0 8px; }
+    .site-header { background:rgba(255,255,255,.95); backdrop-filter:blur(16px); border-bottom-color:var(--border); }
     .header-left { min-width:190px; }
     .header-nav { gap:2px; }
-    .nav-btn { border-radius:8px; }
-    .nav-btn.active { color:var(--brand-dark); border-color:var(--border); }
+    .nav-btn { border-radius:9px; transition:background .2s,color .2s,transform .2s; }
+    .nav-btn:hover { transform:translateY(-1px); }
+    .nav-btn.active { color:var(--brand-dark); border-color:#dedbf9; }
     .nav-btn.copilot-btn { background:var(--brand); }
     .nav-btn.copilot-btn:hover { background:var(--brand-dark); }
     .main-wrap { max-width:1280px; padding:30px 24px 60px; }
-    .card, .prod-card, .chat-box { border-radius:15px; box-shadow:var(--shadow); }
-    .prod-card { transition:transform .18s, box-shadow .18s, border-color .18s; }
-    .prod-card:hover { transform:translateY(-3px); border-color:#a7c4a9; box-shadow:0 12px 26px rgba(24,50,34,.10); }
-    .prod-visual.fresh { background:#e9f3e9; color:var(--brand-dark); }
-    .prod-visual.grocery { background:#f9eee1; color:#8e552b; }
-    .prod-visual.electronics { background:#eaf0ed; color:#315e57; }
-    .prod-visual.household { background:#f1ede4; color:#615b4d; }
+    .panel.active { animation:panel-enter .38s ease both; }
+    .card, .prod-card, .chat-box { border-radius:16px; box-shadow:var(--shadow); }
+    .card { transition:box-shadow .25s,border-color .25s; }
+    .card:hover { border-color:#d8d9ec; box-shadow:0 8px 28px rgba(36,39,86,.06); }
+    .prod-card { transition:transform .22s,box-shadow .22s,border-color .22s; }
+    .prod-card:hover { transform:translateY(-4px); border-color:#d4d0f9; box-shadow:0 15px 32px rgba(60,55,131,.11); }
+    .prod-visual.fresh { background:#ecf5f0; color:#337661; }
+    .prod-visual.grocery { background:#fdf3e8; color:#a86d41; }
+    .prod-visual.electronics { background:#efeffc; color:#5548d3; }
+    .prod-visual.household { background:#eef3f7; color:#5d768e; }
     .prod-price, .stat-val { color:var(--brand-dark); }
     .chat-head { background:var(--brand-soft); }
-    input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline:3px solid #d99062; outline-offset:2px; }
+    .cart-summary { background:var(--brand-soft); border-color:#dcd9fa; }
+    .portal-intro { position:relative; overflow:hidden; border-color:#e3e2f2; background:linear-gradient(110deg,#ffffff 0%,#f4f2ff 100%); }
+    .portal-intro::after { content:""; position:absolute; width:190px; height:190px; right:-65px; top:-110px; border:35px solid rgba(85,72,211,.08); border-radius:50%; }
+    .portal-eyebrow { font-size:.73rem; text-transform:uppercase; letter-spacing:.11em; color:var(--brand); font-weight:800; }
+    .portal-intro h1 { color:var(--text); }
+    .portal-intro .btn { position:relative; z-index:1; }
+    #panel-staff .card:not(.portal-intro), #panel-admin .card:not(.portal-intro) { border-color:var(--border); }
+    #panel-staff .stat-box, #panel-admin .stat-box { background:#fafaff; }
+    input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline:3px solid #b6acf7; outline-offset:2px; }
+    @keyframes card-enter { from { opacity:0; transform:translateY(18px) scale(.98); } to { opacity:1; transform:translateY(0) scale(1); } }
+    @keyframes panel-enter { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:translateY(0); } }
     @media (max-width: 900px) {
       .site-header { align-items:flex-start; padding:12px 16px; }
       .header-nav { order:3; width:100%; flex-wrap:nowrap; overflow-x:auto; padding-bottom:3px; }
@@ -332,7 +353,7 @@
         <img class="brand-mark" src="/logo.svg" alt="QuickBasket" width="44" height="44" />
         <div>
           <div style="font-size:1.25rem;font-weight:800;letter-spacing:-0.02em;">
-            <span style="color:#FF5A1F;">Quick</span><span style="color:#16A34A;">Basket</span>
+            <span class="wordmark">QuickBasket</span>
           </div>
           <div style="font-size:0.8rem;color:var(--muted);">Groceries for Karachi</div>
         </div>
@@ -371,7 +392,7 @@
         <img class="brand-mark" src="/logo.svg" alt="" width="42" height="42" />
         <div>
           <div style="font-weight:800;font-size:1.08rem;line-height:1.1;letter-spacing:-0.02em;">
-            <span style="color:#FF5A1F;">Quick</span><span style="color:#16A34A;">Basket</span>
+            <span class="wordmark">QuickBasket</span>
           </div>
           <div style="font-size:0.72rem;color:var(--muted);">Karachi • Fresh every day</div>
         </div>
@@ -386,7 +407,7 @@
         <button class="nav-btn cust-nav" data-panel="refund" onclick="showPanel('refund', this)">Refunds</button>
         <button class="nav-btn copilot-btn cust-nav" data-panel="copilot" onclick="showPanel('copilot', this)">Ask QuickBasket</button>
         <button class="nav-btn hidden" id="navStaffBtn" data-panel="staff" onclick="showPanel('staff', this)">Staff Portal</button>
-        <button class="nav-btn hidden" id="navAdminBtn" data-panel="admin" onclick="showPanel('admin', this)" style="border-color:#fed7aa;color:#ea580c;">Admin</button>
+        <button class="nav-btn hidden" id="navAdminBtn" data-panel="admin" onclick="showPanel('admin', this)">Admin</button>
       </nav>
 
       <div class="header-right">
@@ -402,7 +423,7 @@
       <!-- STOREFRONT PANEL -->
       <section id="panel-store" class="panel active">
         <div class="store-toolbar" style="background:var(--surface);border:1px solid var(--border);padding:14px 18px;border-radius:16px;">
-          <input type="text" id="storeSearch" placeholder="Search products" style="max-width:380px;background:#F8FAFC;" oninput="loadProducts()" />
+          <input type="text" id="storeSearch" placeholder="Search products" style="max-width:380px;background:var(--surface-alt);" oninput="loadProducts()" />
           <div class="cat-pills">
             <button class="cat-pill active" onclick="setCategory('', this)">All Aisles</button>
             <button class="cat-pill" onclick="setCategory('fresh', this)">Fresh Produce</button>
@@ -421,7 +442,7 @@
             <h2 style="margin-top:0;">Shopping Cart</h2>
             <div id="cartItemsList"></div>
           </div>
-          <div class="card" style="background:var(--brand-soft);border-color:#bbf7d0;">
+          <div class="card" class="cart-summary">
             <h2 style="margin-top:0;">Order Summary &amp; Checkout</h2>
             <div class="summary-row"><span>Subtotal</span><strong id="cartSubtotal">Rs 0</strong></div>
             <div class="summary-row"><span>Delivery Fee</span><strong id="cartDelivery">Rs 0</strong></div>
@@ -550,10 +571,10 @@
       </section>
       <!-- STAFF PORTAL PANEL -->
       <section id="panel-staff" class="panel">
-        <div class="card" style="background:linear-gradient(120deg,#1e293b,#334155);color:#fff;border:none;">
+        <div class="card" class="portal-intro staff-intro">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div>
-              <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;font-weight:700;">QuickBasket Operations Hub</div>
+              <div class="portal-eyebrow">QuickBasket Operations Hub</div>
               <h1 style="margin:4px 0 0;font-size:1.35rem;">Staff Portal &amp; Order Dispatch</h1>
             </div>
             <button class="btn secondary sm" onclick="loadStaffPortal()">Refresh All</button>
@@ -566,7 +587,7 @@
               <h2 style="margin:0;">Staff AI Copilot</h2>
               <span class="badge fresh">Operations AI</span>
             </div>
-            <div id="staffChatMsgs" class="chat-msgs" style="padding:10px;border:1px solid var(--border);border-radius:12px;background:#f8fafc;margin-bottom:10px;">
+            <div id="staffChatMsgs" class="chat-msgs" style="padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt);margin-bottom:10px;">
               <div class="msg bot">Staff Copilot ready! Ask about out-of-stock items, active orders, or type e.g. "Mark QB-1234 as packed".</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
@@ -591,7 +612,7 @@
               <h2 style="margin:0;">Store Inventory &amp; Out-of-Stock List</h2>
               <div style="font-size:0.82rem;color:var(--muted);">Tick out-of-stock / low-stock items and transfer to Admin (CEO) to order.</div>
             </div>
-            <button class="btn" style="background:var(--accent);" onclick="transferRestockToCEO()">Transfer Ticked to Admin (CEO)</button>
+            <button class="btn" onclick="transferRestockToCEO()">Transfer Ticked to Admin (CEO)</button>
           </div>
           <div id="staffInventoryList"></div>
         </div>
@@ -612,13 +633,13 @@
 
       <!-- ADMIN (CEO) PANEL -->
       <section id="panel-admin" class="panel">
-        <div class="card" style="background:linear-gradient(120deg,#0f172a,#1e293b);color:#fff;border:none;">
+        <div class="card" class="portal-intro admin-intro">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div>
-              <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;color:#fbbf24;font-weight:700;">Executive Command Center</div>
+              <div class="portal-eyebrow">Executive Command Center</div>
               <h1 style="margin:4px 0 0;font-size:1.35rem;">CEO Admin Panel</h1>
             </div>
-            <button class="btn sm" style="background:#FF5A1F;" onclick="loadAdminStats();loadAdminRestocks();loadAdminRefunds();">Refresh KPIs</button>
+            <button class="btn sm" onclick="loadAdminStats();loadAdminRestocks();loadAdminRefunds();">Refresh KPIs</button>
           </div>
         </div>
         <div class="stat-row" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-top:0;margin-bottom:18px;">
@@ -714,7 +735,7 @@
   <!-- REFUND APPROVED NOTIFICATION MODAL -->
   <div id="refundNoticeModal" class="modal-backdrop hidden">
     <div class="modal-card" style="text-align:center;">
-      <div style="width:52px;height:52px;border-radius:50%;background:#F0FDF4;color:#16A34A;display:grid;place-items:center;margin:0 auto 12px;font-size:1.5rem;font-weight:800;">&#10003;</div>
+      <div style="width:52px;height:52px;border-radius:50%;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;margin:0 auto 12px;font-size:1.5rem;font-weight:800;">&#10003;</div>
       <h2 style="margin:0 0 8px;">Refund Approved!</h2>
       <p id="refundNoticeText" style="color:var(--muted);font-size:0.92rem;margin:0 0 18px;"></p>
       <button class="btn full" onclick="dismissRefundNotice()">OK, Got It</button>
